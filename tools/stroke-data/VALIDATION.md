@@ -4,6 +4,14 @@
 
 ## 已有云端基线与本轮待验证改动
 
+### 最新本地：划动抬手末点保留（尚未提交）
+
+用户反馈撇偶尔被识别为竖。源码确认竖容差为向下方向左右各20°，方向读取起点与终点；此前ACTION_UP也走1.5dp采样过滤，可能忽略跨越方向边界的最后一小段。本地在StrokeGestureInput为UP传入finalPoint，在StrokeGestureTracker只对中间点做间距过滤；相同点不重复存储，已有取消、长按、超时、容量限制不变。StrokeShape与所有阈值未修改，也未新增灵敏度档位。
+
+新增4项Tracker和2项MotionEvent回归源码：末段跨撇/点与竖边界、回到竖范围、密度缩放、重复UP、取消、无效坐标、超时及满容量。两个测试类各8项，全部新增用例**尚未执行**，不以数值示例代替Kotlin/Android验证。没有用户实际轨迹，不保证此项修复解释所有误判。2662c39及run47759478079均不包含此次本地修改；本轮未查询该run终态、未编译、推送、触发新CI或安装。
+
+### 前一轮显示与行高修改的历史记录
+
 `e81a1fd`的Commit CI（run `47752452206`）已完成：ARM64 Release构建及APK资源/原生依赖/ART检查成功，App JVM 3587项中14项失败，build-logic 24项通过。旧7项失败已消除：StrokeGestureInputTest 6项、SubLayoutStorageLabelTest 10项全部通过；PreeditStrokeDisplayTest 12项、CandidateFilterSourceTest 6项也全部通过。
 
 新14项失败集中在五笔画标签为空：StrokeAuxBarVisibilityTest跨SDK执行12项/10失败，StrokeFilterBarStyleTest执行20项/4失败。用户实测反馈辅助筛选栏与展开栏均可操作但笔画不显示，与测试一致。共用StrokeFilterBar先赋字形再设置单行，后一步经TextView转换逻辑用父类空文本覆盖AutoScaleTextView自绘文本。

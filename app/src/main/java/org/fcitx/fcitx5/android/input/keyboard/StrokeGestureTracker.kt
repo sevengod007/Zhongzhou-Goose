@@ -28,7 +28,8 @@ internal class StrokeGestureTracker(
         points[1] = y
     }
 
-    fun move(x: Float, y: Float, time: Long, held: Boolean = false) {
+    /** Intermediate moves may be thinned, but a distinct lift point must reach the classifier. */
+    fun move(x: Float, y: Float, time: Long, held: Boolean = false, finalPoint: Boolean = false) {
         if (stage != Stage.PENDING && stage != Stage.CAPTURED) return
         if (!x.isFinite() || !y.isFinite() || time - startedAt > 10_000L) { cancel(); return }
         if (stage == Stage.PENDING) {
@@ -38,7 +39,11 @@ internal class StrokeGestureTracker(
             }
             if (hypot(x - points[0], y - points[1]) >= threshold) stage = Stage.CAPTURED
         }
-        if (hypot(x - points[count - 2], y - points[count - 1]) < sampleDistance) return
+        val dx = x - points[count - 2]
+        val dy = y - points[count - 1]
+        if (dx == 0f && dy == 0f) return
+        // Thinning is only for intermediate moves; the lift determines the final direction.
+        if (!finalPoint && hypot(dx, dy) < sampleDistance) return
         if (count + 2 > points.size) { cancel(); return }
         points[count++] = x
         points[count++] = y

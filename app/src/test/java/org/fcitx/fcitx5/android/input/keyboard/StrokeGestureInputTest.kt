@@ -42,9 +42,9 @@ class StrokeGestureInputTest {
         val input = StrokeGestureInput(keyboard, theme, { state }, { source }, { enabled },
             { _, _ -> key }, { cancels++; key.cancelGestures() }, { strokes += it })
 
-        fun send(action: Int, x: Float = 0f, time: Long = 0, fingers: Int = 1, flags: Int = 0) {
+        fun send(action: Int, x: Float = 0f, time: Long = 0, fingers: Int = 1, flags: Int = 0, y: Float = 20f) {
             val properties = Array(fingers) { index -> MotionEvent.PointerProperties().apply { id = index } }
-            val coords = Array(fingers) { MotionEvent.PointerCoords().apply { this.x = x; y = 20f; pressure = 1f; size = 1f } }
+            val coords = Array(fingers) { MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f } }
             val event = MotionEvent.obtain(0, time, action, fingers, properties, coords,
                 0, 0, 1f, 1f, 0, 0, 0, flags)
             try { input.dispatch(event) { keys += it.actionMasked; true } }
@@ -81,6 +81,42 @@ class StrokeGestureInputTest {
         f.send(MotionEvent.ACTION_UP, 300f, 41) // residual UP is not a second key
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
         assertEquals(listOf(StrokeActionTarget(f.state.context, StrokeOperation.HORIZONTAL)), f.strokes)
+    }
+
+    @Test fun liftBelowSamplingDistanceUsesItsActualDirectionAndDispatchesOnce() = fixture { f ->
+        val density = f.keyboard.resources.displayMetrics.density
+        val downX = 100f * density
+        val downY = 20f * density
+        val endY = downY + 100f * density
+        for ((sign, operation) in listOf(-1f to StrokeOperation.LEFT_FALLING, 1f to StrokeOperation.DOT)) {
+            f.keys.clear()
+            f.strokes.clear()
+            val moveX = downX + sign * 36f * density
+            val liftX = downX + sign * 37f * density
+            // 19.8 degrees at MOVE, 20.3 at UP; the last 1dp is below the 1.5dp sample spacing.
+            f.send(MotionEvent.ACTION_DOWN, downX, y = downY)
+            f.send(MotionEvent.ACTION_MOVE, moveX, 20, y = endY)
+            f.send(MotionEvent.ACTION_MOVE, liftX, 25, y = endY)
+            assertTrue(f.strokes.isEmpty())
+            f.send(MotionEvent.ACTION_UP, liftX, 30, y = endY)
+            f.send(MotionEvent.ACTION_UP, liftX, 31, y = endY)
+            assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
+            assertEquals(listOf(StrokeActionTarget(f.state.context, operation)), f.strokes)
+        }
+    }
+
+    @Test fun cancelledLiftNearDirectionBoundaryNeverDispatches() = fixture { f ->
+        val density = f.keyboard.resources.displayMetrics.density
+        val downX = 100f * density
+        val downY = 20f * density
+        val endY = downY + 100f * density
+        f.send(MotionEvent.ACTION_DOWN, downX, y = downY)
+        f.send(MotionEvent.ACTION_MOVE, downX - 36f * density, 20, y = endY)
+        f.send(MotionEvent.ACTION_UP, downX - 37f * density, 30,
+            flags = MotionEvent.FLAG_CANCELED, y = endY)
+        f.send(MotionEvent.ACTION_UP, downX - 37f * density, 31, y = endY)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
+        assertTrue(f.strokes.isEmpty())
     }
 
     @Test fun cancelBeforeCaptureSwallowsResidualUpThenNextTapWorks() = fixture { f ->

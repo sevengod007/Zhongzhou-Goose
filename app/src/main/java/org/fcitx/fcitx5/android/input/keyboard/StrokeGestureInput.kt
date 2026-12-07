@@ -162,7 +162,8 @@ internal class StrokeGestureInput(
             for (i in 0 until event.historySize) {
                 tracking.move(event.getHistoricalX(0, i), event.getHistoricalY(0, i), event.getHistoricalEventTime(i), held)
             }
-            tracking.move(event.x, event.y, event.eventTime, held)
+            tracking.move(event.x, event.y, event.eventTime, held,
+                finalPoint = action == MotionEvent.ACTION_UP)
             if (tracking.stage == StrokeGestureTracker.Stage.PASSTHROUGH) {
                 tracker = null
                 key = null
