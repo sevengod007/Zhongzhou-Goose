@@ -285,7 +285,9 @@ class VerticalAuxBarPinnedKeyTest {
 
     @Test fun scrollingThenReturningToOneSyllableResetsToTopWithoutStretching() {
         for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
-            withKeyboard(position, { List(4) { AlphabetKey("x", "!") } }) { keyboard ->
+            // Match TextKeyboardLayoutState: unchanged layouts return cached key definitions.
+            val customKeys = List(4) { AlphabetKey("x", "!") }
+            withKeyboard(position, { customKeys }) { keyboard ->
                 showTabs(keyboard, 400, 12)
                 val rv = recycler(keyboard)
                 val pinnedItem = holder(keyboard).getChildAt(0)
