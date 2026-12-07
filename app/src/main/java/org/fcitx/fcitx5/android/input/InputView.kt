@@ -3980,22 +3980,25 @@ class InputView(
         listener: (org.fcitx.fcitx5.android.core.StrokeActionTarget) -> Unit
     ) {
         // Same visibility and touch-region rules as syllables; expanded owns its own left bar.
-        if (isFloating || service.candidatesView?.visibility == View.VISIBLE ||
+        if (preeditEmptyState.isEmpty || isFloating || service.candidatesView?.visibility == View.VISIBLE ||
             !windowManager.isAttached(windowManager.getEssentialWindow(KeyboardWindow))) {
             clearAuxBar()
             return
         }
         val existing = auxBarContainer.getChildAt(0) as? org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBar
         val controls = existing ?: org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBar(
-            context, ThemeManager.activeTheme, false, listener
+            context, ThemeManager.activeTheme, false,
+            style = org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBar.Style.ABOVE_PREEDIT,
+            dispatch = listener
         ).also {
             auxBarContainer.removeAllViews()
             auxBarContainer.addView(it, FlexboxLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(76)
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         }
         controls.bind(state)
         auxBarScrollView.visibility = View.VISIBLE
+        auxBarContainer.requestLayout()
         lastAuxBarPositionInputs = null
         updateAuxBarPosition()
     }

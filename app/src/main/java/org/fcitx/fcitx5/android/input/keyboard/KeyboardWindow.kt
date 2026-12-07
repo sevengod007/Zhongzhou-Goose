@@ -25,6 +25,7 @@ import org.fcitx.fcitx5.android.core.StrokeOperation
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
+import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.input.dependency.fcitx
@@ -58,6 +59,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     private val popup: PopupComponent by manager.must()
     private val bar: KawaiiBarComponent by manager.must()
     private val returnKeyDrawable: ReturnKeyDrawableComponent by manager.must()
+    private val preeditState: PreeditEmptyStateComponent by manager.must()
     private val owningInputView by manager.inputView()
     private val viewTasks by lazy {
         val ownerService = service
@@ -543,7 +545,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     private fun applyAuxActions(actions: List<AuxBarAction>) {
         syncCandidateFilterSource()
         val current = currentKeyboard
-        current?.updateStrokeFilter(lastPanelData.stroke)
+        current?.updateStrokeFilter(lastPanelData.stroke, hasPreedit = !preeditEmpty)
         current?.updateAuxBarActions(actions)
         // Hidden KeyboardWindow still receives broadcasts; only expanded owns visible controls.
         if (!windowManager.isAttached(this)) return
@@ -738,7 +740,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         candidateEmpty = true
         lastPanelData = FcitxEvent.InputPanelEvent.Data()
         clearingStrokeContext = null
-        keyboards.values.forEach { it.updateStrokeFilter(StrokeFilterState()) }
+        keyboards.values.forEach { it.updateStrokeFilter(StrokeFilterState(), hasPreedit = false) }
         // Let updateCompositionState notify the active keyboard as well. Resetting
         // composingState directly can leave compose-aware keys in their old view.
         val inputClass = info.inputType and InputType.TYPE_MASK_CLASS
@@ -849,8 +851,12 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
+        val changed = preeditEmpty != empty
         preeditEmpty = empty
         updateCompositionState()
+        // Preedit can change while tabs/strokes stay identical (including inline preedit).
+        // Candidate-only suggestions and stale stroke availability must not keep filters up.
+        if (changed) applyAuxActions(lastAuxActions)
     }
 
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {
@@ -881,6 +887,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onAttached() {
+        preeditEmpty = preeditState.isEmpty
         IconThemeManager.addOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
             it.keyActionListener = keyActionListener

@@ -3,6 +3,7 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import android.content.Intent
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -31,7 +32,7 @@ class StrokeFilterBarTouchTest {
     }
 
     private fun button(bar: StrokeFilterBar, label: Int): TextView =
-        texts(bar).single { it.contentDescription?.toString() == bar.context.getString(label) }
+        texts(bar).single { it.contentDescription?.toString()?.startsWith(bar.context.getString(label)) == true }
 
     private fun touch(view: View, action: Int, down: Long) {
         val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
@@ -39,7 +40,7 @@ class StrokeFilterBarTouchTest {
         try { view.dispatchTouchEvent(event) } finally { event.recycle() }
     }
 
-    @Test fun fiveCategoriesAndUndoClearRemainSeparateInBothOrientations() = withWindow { host ->
+    @Test fun onlyFiveBorderlessCategoriesRemainInBothOrientations() = withWindow { host ->
         for (vertical in listOf(true, false)) {
             val calls = mutableListOf<StrokeActionTarget>()
             val bar = create(host, vertical, calls)
@@ -48,37 +49,43 @@ class StrokeFilterBarTouchTest {
                 R.string.stroke_filter_left_falling, R.string.stroke_filter_dot, R.string.stroke_filter_turn)
             val operations = listOf(StrokeOperation.HORIZONTAL, StrokeOperation.VERTICAL,
                 StrokeOperation.LEFT_FALLING, StrokeOperation.DOT, StrokeOperation.TURN)
-            assertEquals(7, texts(bar).count { it.isClickable })
+            assertEquals(5, bar.childCount)
+            assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), texts(bar).map { it.text.toString() })
+            assertTrue(texts(bar).all { it.isClickable })
+            assertNull(bar.background)
             labels.forEachIndexed { index, label ->
                 val key = button(bar, label)
                 assertTrue(key.width > 0 && key.height > 0)
                 assertTrue(key.isEnabled)
+                assertNull(key.background)
+                assertNotNull(key.foreground)
                 key.performClick()
                 assertEquals(StrokeActionTarget(first, operations[index]), calls.last())
             }
-            button(bar, R.string.stroke_filter_undo).performClick()
-            assertEquals(StrokeOperation.UNDO, calls.last().operation)
-            button(bar, R.string.stroke_filter_clear).performClick()
-            assertEquals(StrokeOperation.CLEAR, calls.last().operation)
+            assertEquals(5, calls.size)
             host.removeView(bar)
         }
     }
 
-    @Test fun zeroMatchesAndUnavailableAppendStillAllowUndoAndClear() = withWindow { host ->
+    @Test fun unavailableCategoriesStayDisabledAndTruncationIsAccessibleWithoutAStatusRow() = withWindow { host ->
         val calls = mutableListOf<StrokeActionTarget>()
         val bar = create(host, true, calls)
         bar.bind(StrokeFilterState("zzzz", false, true, first))
         assertEquals(View.VISIBLE, bar.visibility)
-        val status = texts(bar).single { !it.isClickable }
-        assertTrue(status.text.contains(host.context.getString(R.string.stroke_filter_incomplete)))
-        assertTrue(status.contentDescription.toString().contains(host.context.getString(R.string.stroke_filter_truncated)))
-        assertFalse(button(bar, R.string.stroke_filter_horizontal).isEnabled)
-        assertTrue(button(bar, R.string.stroke_filter_undo).isEnabled)
-        assertTrue(button(bar, R.string.stroke_filter_clear).isEnabled)
-        button(bar, R.string.stroke_filter_undo).performClick()
-        assertEquals(StrokeOperation.UNDO, calls.single().operation)
-        bar.bind(StrokeFilterState("", false, false, first))
-        assertFalse(button(bar, R.string.stroke_filter_undo).isEnabled)
+        assertEquals(5, texts(bar).size)
+        val warning = host.context.getString(R.string.stroke_filter_truncated)
+        texts(bar).forEach { key ->
+            assertTrue(key.isClickable)
+            assertFalse(key.isEnabled)
+            assertTrue(key.contentDescription.toString().contains(warning))
+            assertFalse(key.text.contains(warning))
+            key.performClick()
+        }
+        assertTrue(calls.isEmpty())
+        bar.bind(StrokeFilterState("", true, false, first))
+        assertTrue(texts(bar).all { it.isEnabled && !it.contentDescription.toString().contains(warning) })
+        button(bar, R.string.stroke_filter_horizontal).performClick()
+        assertEquals(StrokeActionTarget(first, StrokeOperation.HORIZONTAL), calls.single())
     }
 
     @Test fun heldTapKeepsDownIdentityAndCancelDoesNotDispatch() {
@@ -104,9 +111,71 @@ class StrokeFilterBarTouchTest {
                 val again = SystemClock.uptimeMillis()
                 touch(key, MotionEvent.ACTION_DOWN, again)
                 touch(key, MotionEvent.ACTION_CANCEL, again)
+                bar.bind(StrokeFilterState("", true, false, StrokeActionContext(23, 2)))
+                touch(key, MotionEvent.ACTION_UP, again)
             }
             instrumentation.waitForIdleSync()
-            onMain { assertTrue(calls.isEmpty()) }
+            onMain {
+                assertTrue(calls.isEmpty())
+                val fresh = SystemClock.uptimeMillis()
+                touch(key, MotionEvent.ACTION_DOWN, fresh)
+                touch(key, MotionEvent.ACTION_UP, fresh)
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                assertEquals(listOf(StrokeActionTarget(StrokeActionContext(23, 2), StrokeOperation.HORIZONTAL)), calls)
+            }
+        }
+    }
+
+    @Test fun multiTouchOnAnotherCategoryCancelsWithoutRetargeting() {
+        val calls = mutableListOf<StrokeActionTarget>()
+        val next = StrokeActionContext(22, 1)
+        withWindowAsync { host, onMain ->
+            lateinit var bar: StrokeFilterBar
+            lateinit var key: TextView
+            onMain {
+                bar = create(host, false, calls)
+                bar.bind(StrokeFilterState("", true, false, first))
+                key = button(bar, R.string.stroke_filter_horizontal)
+                val other = button(bar, R.string.stroke_filter_vertical)
+                val down = SystemClock.uptimeMillis()
+                val positions = listOf(key, other).map {
+                    it.left + it.width / 2f to it.top + it.height / 2f
+                }
+                fun send(action: Int, fingers: Int) {
+                    val properties = Array(fingers) { index ->
+                        MotionEvent.PointerProperties().apply {
+                            id = index
+                            toolType = MotionEvent.TOOL_TYPE_FINGER
+                        }
+                    }
+                    val coordinates = Array(fingers) { index ->
+                        MotionEvent.PointerCoords().apply {
+                            x = positions[index].first
+                            y = positions[index].second
+                            pressure = 1f
+                            size = 1f
+                        }
+                    }
+                    val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                        fingers, properties, coordinates, 0, 0, 1f, 1f, 0, 0,
+                        InputDevice.SOURCE_TOUCHSCREEN, 0)
+                    try { bar.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, 1)
+                send(MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2)
+                bar.bind(StrokeFilterState("", true, false, next))
+                send(MotionEvent.ACTION_POINTER_UP or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2)
+                send(MotionEvent.ACTION_UP, 1)
+            }
+            instrumentation.waitForIdleSync()
+            onMain {
+                assertTrue(calls.isEmpty())
+                assertFalse(key.isPressed)
+                key.performClick()
+                assertEquals(listOf(StrokeActionTarget(next, StrokeOperation.HORIZONTAL)), calls)
+            }
         }
     }
 

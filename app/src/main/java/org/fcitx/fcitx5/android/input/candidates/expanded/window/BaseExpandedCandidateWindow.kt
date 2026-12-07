@@ -44,7 +44,7 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.keyboard.CandidateFilterMode
-import org.fcitx.fcitx5.android.input.keyboard.keepExpandedStrokeFilter
+import org.fcitx.fcitx5.android.input.keyboard.shouldShowStrokeFilter
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.mechdancer.dependency.manager.must
@@ -74,7 +74,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     private var panel = FcitxEvent.InputPanelEvent.Data()
     private val sourceChanged: () -> Unit = { if (attached) updateTabs(panel.tabs) }
     private fun keepsStrokePanel(): Boolean =
-        keepExpandedStrokeFilter(sourceKeyboard.candidateFilterSource.mode, panel.stroke)
+        shouldShowStrokeFilter(
+            sourceKeyboard.candidateFilterSource.mode, panel.stroke, hasPreedit = !preeditState.isEmpty
+        )
 
     private val iconThemeListener = IconThemeManager.OnIconThemeChangeListener {
         returnKeyDrawable.onIconThemeChanged()
@@ -139,9 +141,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     private fun updateTabs(newTabs: Array<CandidateAction>) {
-        val strokes = sourceKeyboard.candidateFilterSource.mode == CandidateFilterMode.STROKE ||
-            panel.stroke.sequence.isNotEmpty()
+        val strokes = keepsStrokePanel()
         candidateLayout.strokeBar.visibility = if (strokes) View.VISIBLE else View.GONE
+        candidateLayout.strokeScroll.visibility = if (strokes) View.VISIBLE else View.GONE
         candidateLayout.scrollableTabs.visibility = if (strokes) View.GONE else View.VISIBLE
         candidateLayout.pinnedTabs.visibility = if (strokes) View.GONE else View.VISIBLE
         if (strokes) {
@@ -149,8 +151,11 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
             candidateLayout.strokeBar.bind(panel.stroke)
             return
         }
-        val tabs = newTabs.takeWhile { !it.isSeparator }
-        val pinnedTabs = newTabs.drop(tabs.size + 1).filter { !it.isSeparator }
+        val visibleTabs = if (sourceKeyboard.candidateFilterSource.mode == CandidateFilterMode.STROKE) {
+            emptyArray()
+        } else newTabs
+        val tabs = visibleTabs.takeWhile { !it.isSeparator }
+        val pinnedTabs = visibleTabs.drop(tabs.size + 1).filter { !it.isSeparator }
         if (tabs.isEmpty() && pinnedTabs.isEmpty()) {
             candidateLayout.tabsContainer.visibility = View.GONE
         } else {
@@ -405,7 +410,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
-        if (empty && !keepsStrokePanel()) {
+        if (!attached) return
+        updateTabs(panel.tabs)
+        if (empty) {
             if (singleFirst) clearSingleFirstInEngine()
             windowManager.attachWindow(KeyboardWindow)
         }

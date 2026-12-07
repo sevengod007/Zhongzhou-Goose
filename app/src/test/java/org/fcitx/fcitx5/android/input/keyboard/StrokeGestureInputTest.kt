@@ -26,7 +26,8 @@ class StrokeGestureInputTest {
         private val context = RuntimeEnvironment.getApplication()
         private val theme = ThemePreset.PixelLight
         init { SplitKeyboardStateManager.init(context) }
-        val keyboard = object : BaseKeyboard(context, theme, { listOf(listOf(AlphabetKey("a", ""))) }) {
+        // AlphabetKey builds the punctuation action eagerly; it must be non-empty.
+        val keyboard = object : BaseKeyboard(context, theme, { listOf(listOf(AlphabetKey("a", "!"))) }) {
             override fun currentLayoutSignature() = "stroke-test"
         }
         val key = TextKeyView(context, theme, KeyDef.Appearance.Text("a", 16f)).apply {

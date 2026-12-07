@@ -50,6 +50,11 @@ internal fun candidateFilterSourceOf(
     )
 }
 
-/** Candidate count deliberately does not participate: zero matches must retain undo/clear. */
-internal fun keepExpandedStrokeFilter(mode: CandidateFilterMode, state: StrokeFilterState): Boolean =
-    state.sequence.isNotEmpty() || (mode == CandidateFilterMode.STROKE && state.available)
+/** Like syllable filters, stroke items require real preedit (local or in the editor).
+ * Candidate count is deliberately excluded: zero matches must still allow further filtering.
+ */
+internal fun shouldShowStrokeFilter(
+    mode: CandidateFilterMode,
+    state: StrokeFilterState,
+    hasPreedit: Boolean
+): Boolean = hasPreedit && (mode == CandidateFilterMode.STROKE || state.sequence.isNotEmpty())

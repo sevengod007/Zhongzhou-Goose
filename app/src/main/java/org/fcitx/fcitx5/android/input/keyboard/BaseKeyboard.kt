@@ -307,11 +307,16 @@ abstract class BaseKeyboard(
     private var lastAuxBarActions: List<AuxBarAction> = emptyList()
     var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
         private set
+    private var strokeHasPreedit = false
     val showsStrokeControls: Boolean
-        get() = candidateFilterMode == CandidateFilterMode.STROKE || strokeFilterState.sequence.isNotEmpty()
+        get() = shouldShowStrokeFilter(candidateFilterMode, strokeFilterState, strokeHasPreedit)
 
-    fun updateStrokeFilter(state: org.fcitx.fcitx5.android.core.StrokeFilterState) {
-        if (strokeFilterState == state) return
+    fun updateStrokeFilter(
+        state: org.fcitx.fcitx5.android.core.StrokeFilterState,
+        hasPreedit: Boolean
+    ) {
+        if (strokeFilterState == state && strokeHasPreedit == hasPreedit) return
+        strokeHasPreedit = hasPreedit
         if (strokeFilterState.context.inputSession != state.context.inputSession) {
             cancelStrokeGesture()
         } else if (strokeFilterState.context != state.context || !state.available) {
@@ -1053,7 +1058,7 @@ abstract class BaseKeyboard(
                     })
                 }
             }
-            val strokeControls = StrokeFilterBar(context, theme, isVertical) { target ->
+            val strokeControls = StrokeFilterBar(context, theme, isVertical, keyTextSize = keyTextSize) { target ->
                 onAction(KeyAction.StrokeFilter(target))
             }.apply { visibility = View.GONE }
             auxBarInnerLayout.add(strokeControls, lParams(matchParent, 0) {
@@ -1111,8 +1116,11 @@ abstract class BaseKeyboard(
 
     fun updateAuxBarActions(actions: List<AuxBarAction>) {
         lastAuxBarActions = actions
-        val scrollable = actions.takeWhile { !it.isSeparator }
-        val pinned = actions.drop(scrollable.size + 1).filter { !it.isSeparator }
+        // Stroke mode replaces syllable tabs, not the layout's idle shortcut keys.
+        // Never fall back to stale syllables when the real preedit just became empty.
+        val filterActions = if (candidateFilterMode == CandidateFilterMode.STROKE) emptyList() else actions
+        val scrollable = filterActions.takeWhile { !it.isSeparator }
+        val pinned = filterActions.drop(scrollable.size + 1).filter { !it.isSeparator }
         val cfg = auxBarConfig
         if (cfg?.position == AuxBarPosition.AbovePreedit) {
             if (!showsStrokeControls) auxBarListener?.invoke(scrollable, pinned)
@@ -1132,9 +1140,8 @@ abstract class BaseKeyboard(
             auxBarScrollableRv?.apply { stopScroll(); visibility = View.GONE }
             auxBarScrollableContainer?.visibility = View.GONE
             auxBarPinnedRv?.visibility = View.GONE
-            // Keep the product's pinLastKey shortcut, separate from five strokes and undo/clear.
-            showAuxBarLastKey(if (cfg.pinLastKey && (composing || strokeFilterState.available ||
-                strokeFilterState.sequence.isNotEmpty())) customKeys else emptyList())
+            // The active stroke filter contains exactly five plain items, no extra commands.
+            showAuxBarLastKey(emptyList())
             controls.visibility = View.VISIBLE
             controls.bind(strokeFilterState)
             return

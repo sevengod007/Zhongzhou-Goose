@@ -41,10 +41,38 @@ class CandidateFilterSourceTest {
         assertEquals(CandidateFilterMode.STROKE, candidateFilterModeOf(candidateFilterOwnerOf(layout, emptyList()), layout))
     }
 
-    @Test fun zeroMatchPanelKeepsUndoRegardlessOfSourceMode() {
-        assertTrue(keepExpandedStrokeFilter(CandidateFilterMode.PINYIN, StrokeFilterState(sequence = "zz", available = false)))
-        assertTrue(keepExpandedStrokeFilter(CandidateFilterMode.STROKE, StrokeFilterState(available = true)))
-        assertFalse(keepExpandedStrokeFilter(CandidateFilterMode.PINYIN, StrokeFilterState(available = true)))
-        assertFalse(keepExpandedStrokeFilter(CandidateFilterMode.STROKE, StrokeFilterState()))
+    @Test fun noPreeditHidesStrokeControlsDespiteResidualAvailabilityOrSequence() {
+        for (mode in CandidateFilterMode.entries) {
+            for (available in listOf(false, true)) {
+                for (sequence in listOf("", "h", "zz")) {
+                    val state = StrokeFilterState(sequence = sequence, available = available)
+                    assertFalse("$mode / $state without preedit",
+                        shouldShowStrokeFilter(mode, state, hasPreedit = false))
+                }
+            }
+        }
+    }
+
+    @Test fun strokeModeWithPreeditKeepsItemsEvenWhenUnavailableOrZeroMatch() {
+        for (available in listOf(false, true)) {
+            for (sequence in listOf("", "h", "zz")) {
+                val state = StrokeFilterState(sequence = sequence, available = available)
+                assertTrue("stroke / $state with preedit",
+                    shouldShowStrokeFilter(CandidateFilterMode.STROKE, state, hasPreedit = true))
+            }
+        }
+    }
+
+    @Test fun pinyinWithPreeditOnlyShowsStrokeControlsAfterAGesture() {
+        for (available in listOf(false, true)) {
+            assertFalse("availability alone must not replace syllables: $available",
+                shouldShowStrokeFilter(CandidateFilterMode.PINYIN,
+                    StrokeFilterState(available = available), hasPreedit = true))
+            for (sequence in listOf("h", "zz")) {
+                assertTrue("active gesture remains visible: $sequence / $available",
+                    shouldShowStrokeFilter(CandidateFilterMode.PINYIN,
+                        StrokeFilterState(sequence = sequence, available = available), hasPreedit = true))
+            }
+        }
     }
 }
