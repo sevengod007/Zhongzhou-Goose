@@ -568,10 +568,17 @@ abstract class BaseKeyboard(
         View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             relayoutVerticalAuxBarItems()
         }
-    // 纵向 tabs 使用 RecyclerView，容器尺寸变化时重算其可见行高。
+    // Defer height notifications until View.layout() has finished: it clears FORCE_LAYOUT
+    // after layout-change listeners, so a synchronous notifyDataSetChanged() here can leave
+    // RecyclerView invalidated without another layout (including on a real ViewRootImpl).
     private val auxBarScrollableRvLayoutListener =
-        View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            relayoutVerticalAuxBarTabs()
+        View.OnLayoutChangeListener { view, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) {
+                view.post {
+                    // A layout reload may have replaced this RecyclerView before the post runs.
+                    if (view === auxBarScrollableRv) relayoutVerticalAuxBarTabs()
+                }
+            }
         }
 
     private data class GestureBaseline(

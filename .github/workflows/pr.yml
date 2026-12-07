@@ -77,6 +77,16 @@ jobs:
           ./gradlew :app:testFxDebugUnitTest
           python3 tools/check-junit-results.py
 
+      - name: Preserve JVM test reports on success or failure
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-reports
+          path: |
+            app/build/reports/tests/testFxDebugUnitTest/
+            app/build/test-results/testFxDebugUnitTest/
+            build-logic/convention/build/test-results/test/
+
   debug_build:
     name: Debug APK build
     runs-on: ubuntu-22.04

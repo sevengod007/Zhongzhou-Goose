@@ -4,9 +4,11 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.setViewTreeLifecycleOwner
@@ -28,6 +30,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 import splitties.dimensions.dp
@@ -57,7 +60,9 @@ class VerticalAuxBarPinnedKeyTest {
                 { rows }, config, keys) {
                 override fun currentLayoutSignature() = "vertical-aux-pinned-regression"
             }
-            activity.get().setContentView(keyboard)
+            val host = FrameLayout(activity.get())
+            host.addView(keyboard, FrameLayout.LayoutParams(500, 400))
+            activity.get().setContentView(host)
             keyboard.setViewTreeLifecycleOwner(activity.get())
             try {
                 block(keyboard)
@@ -72,16 +77,23 @@ class VerticalAuxBarPinnedKeyTest {
         }
     }
 
-    private fun layout(view: View, height: Int) {
-        view.measure(View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-        view.layout(0, 0, 500, height)
+    private fun layout(keyboard: BaseKeyboard, height: Int) {
+        // Let ViewRootImpl honor layout requests and posted sizing work. Repeating manual
+        // measure/layout with identical bounds can hit View's cache without laying out RV.
+        keyboard.layoutParams = FrameLayout.LayoutParams(500, height)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(500, keyboard.width)
+        assertEquals(height, keyboard.height)
+        val rv = recycler(keyboard)
+        if (rv.visibility == View.VISIBLE) {
+            assertFalse("The shared list must finish pending adapter updates", rv.hasPendingAdapterUpdates())
+        }
     }
 
     private fun showTabs(keyboard: BaseKeyboard, height: Int, count: Int = 8) {
         layout(keyboard, height)
         keyboard.updateAuxBarActions((1..count).map { AuxBarAction(it, "tab$it") })
-        repeat(3) { layout(keyboard, height) }
+        layout(keyboard, height)
     }
 
     private fun holder(keyboard: BaseKeyboard): LinearLayout =
@@ -102,7 +114,7 @@ class VerticalAuxBarPinnedKeyTest {
     private fun showStrokes(keyboard: BaseKeyboard, height: Int) {
         layout(keyboard, height)
         keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = true)
-        repeat(3) { layout(keyboard, height) }
+        layout(keyboard, height)
     }
 
     private fun assertStrokeItemsReachableAbovePinnedKey(keyboard: BaseKeyboard) {
@@ -170,7 +182,7 @@ class VerticalAuxBarPinnedKeyTest {
             assertStrokeItemsReachableAbovePinnedKey(keyboard)
             assertEquals(5, recycler(keyboard).adapter!!.itemCount)
             keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
-            repeat(3) { layout(keyboard, height) }
+            layout(keyboard, height)
             assertEquals(View.GONE, holder(keyboard).visibility)
             assertEquals(View.GONE, recycler(keyboard).visibility)
         }
@@ -297,6 +309,44 @@ class VerticalAuxBarPinnedKeyTest {
                 assertEquals((rv.height / 6.5f).toInt(), resized.height)
                 assertTrue(resized.bottom < rv.height)
                 assertSame(pinnedItem, holder(keyboard).getChildAt(0))
+            }
+        }
+    }
+
+    @Test fun viewportResizeWithoutNewActionsSchedulesHeightUpdatesAfterLayout() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            withKeyboard(position, { emptyList() }) { keyboard ->
+                showTabs(keyboard, 400, 3)
+                val rv = recycler(keyboard)
+                val adapter = requireNotNull(rv.adapter)
+                var heightUpdates = 0
+                val observer = object : RecyclerView.AdapterDataObserver() {
+                    override fun onChanged() {
+                        assertFalse("Height updates must run after View.layout()", rv.isInLayout)
+                        heightUpdates++
+                    }
+                }
+                adapter.registerAdapterDataObserver(observer)
+                try {
+                    for (height in listOf(600, 240, 400)) {
+                        val updatesBeforeResize = heightUpdates
+                        // No updateAuxBarActions here: resizing alone must schedule another RV layout.
+                        layout(keyboard, height)
+                        assertTrue(heightUpdates > updatesBeforeResize)
+                        assertSame(adapter, rv.adapter)
+                        assertEquals(3, adapter.itemCount)
+                        val expectedHeight = (rv.height / 6.5f).toInt()
+                        repeat(3) { index ->
+                            val item = requireNotNull(rv.findViewHolderForAdapterPosition(index)).itemView
+                            assertEquals(expectedHeight, item.height)
+                            assertEquals(index * expectedHeight, item.top)
+                        }
+                        assertFalse(rv.canScrollVertically(1))
+                        assertEquals(View.GONE, holder(keyboard).visibility)
+                    }
+                } finally {
+                    adapter.unregisterAdapterDataObserver(observer)
+                }
             }
         }
     }
