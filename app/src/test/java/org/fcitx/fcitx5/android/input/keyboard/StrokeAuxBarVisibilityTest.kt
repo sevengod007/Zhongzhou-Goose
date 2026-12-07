@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.view.allViews
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.AuxBarAction
@@ -68,7 +69,9 @@ class StrokeAuxBarVisibilityTest {
         }
     }
 
-    private fun bar(keyboard: BaseKeyboard): StrokeFilterBar? = ReflectionHelpers.getField(keyboard, "strokeBar")
+    private fun assertNoStandaloneStrokeBar(keyboard: BaseKeyboard) {
+        assertTrue("ordinary auxiliary bars must reuse syllable items", keyboard.allViews.none { it is StrokeFilterBar })
+    }
     private fun recycler(keyboard: BaseKeyboard): RecyclerView = ReflectionHelpers.getField(keyboard, "auxBarScrollableRv")
     private fun pinnedRecycler(keyboard: BaseKeyboard): RecyclerView = ReflectionHelpers.getField(keyboard, "auxBarPinnedRv")
     private fun customContainer(keyboard: BaseKeyboard): LinearLayout? = ReflectionHelpers.getField(keyboard, "auxBarScrollableContainer")
@@ -92,7 +95,12 @@ class StrokeAuxBarVisibilityTest {
 
     private fun assertStrokeHidden(keyboard: BaseKeyboard) {
         assertFalse("${keyboard.auxBarPosition()}: stroke gate", keyboard.showsStrokeControls)
-        bar(keyboard)?.let { assertEquals(View.GONE, it.visibility) }
+        assertNoStandaloneStrokeBar(keyboard)
+        val adapter = ReflectionHelpers.getField<AuxBarAdapter?>(keyboard, "auxBarScrollableAdapter")
+        if (adapter != null) {
+            val actions = ReflectionHelpers.getField<List<AuxBarAction>>(adapter, "actions")
+            assertTrue(actions.none { it.strokeTarget != null })
+        }
     }
 
     private fun assertNoLastKey(keyboard: BaseKeyboard) {
@@ -131,10 +139,12 @@ class StrokeAuxBarVisibilityTest {
 
     private fun assertFiveStrokeItems(keyboard: BaseKeyboard, layout: Layout, enabled: Boolean) {
         assertTrue("${keyboard.auxBarPosition()}: real preedit must keep stroke items", keyboard.showsStrokeControls)
-        val controls = requireNotNull(bar(keyboard))
+        assertNoStandaloneStrokeBar(keyboard)
+        val controls = recycler(keyboard)
         assertEquals(View.VISIBLE, controls.visibility)
-        assertEquals(View.GONE, recycler(keyboard).visibility)
-        assertEquals(View.GONE, pinnedRecycler(keyboard).visibility)
+        assertSame(ReflectionHelpers.getField<AuxBarAdapter>(keyboard, "auxBarScrollableAdapter"), controls.adapter)
+        assertEquals(5, controls.adapter!!.itemCount)
+        assertEquals(0, pinnedRecycler(keyboard).adapter!!.itemCount)
         customContainer(keyboard)?.let {
             assertEquals(View.GONE, it.visibility)
             assertEquals("hidden fallback keys must release their registrations", 0, it.childCount)
@@ -142,15 +152,15 @@ class StrokeAuxBarVisibilityTest {
         val root = ReflectionHelpers.getField<ViewGroup>(keyboard, "auxBarInnerContainer")
         val visible = visibleViews(root)
         assertTrue(visible.contains(controls))
-        val strokeItems = visibleViews(controls).filter { it.isClickable }
+        val strokeItems = boundItems(controls)
         val descriptions = listOf(R.string.stroke_filter_horizontal, R.string.stroke_filter_vertical,
             R.string.stroke_filter_left_falling, R.string.stroke_filter_dot, R.string.stroke_filter_turn)
             .map { keyboard.context.getString(it) }
         assertEquals("the filter itself has five categories, never undo/clear or a heading", descriptions,
             strokeItems.map { it.contentDescription?.toString() })
-        strokeItems.forEach { assertEquals(enabled, it.isEnabled); assertNull(it.background) }
-        assertNull(controls.background)
-        val labels = visibleViews(controls).filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
+        // Same adapter and themed item styling as syllables, not a second set of buttons.
+        strokeItems.forEach { assertEquals(enabled, it.isEnabled); assertTrue(it is CustomGestureView) }
+        val labels = strokeItems.flatMap { visibleViews(it) }.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
         assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), labels.map { it.text.toString() })
         val vertical = layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right
         val last = layout.keys.take(layout.rows.size).lastOrNull()?.takeIf { vertical && layout.config.pinLastKey }
@@ -166,8 +176,11 @@ class StrokeAuxBarVisibilityTest {
             assertNoLastKey(keyboard)
             null
         }
-        assertEquals("only the five stroke actions plus the explicitly configured vertical bottom key",
-            (strokeItems + listOfNotNull(fixedKey)).toSet(), visible.filter { it.isClickable }.toSet())
+        assertEquals("no residual idle or automatic shortcut outside the shared list",
+            listOfNotNull(fixedKey).toSet(), visible.filter { it.isClickable }.toSet())
+        val actions = ReflectionHelpers.getField<List<AuxBarAction>>(controls.adapter!!, "actions")
+        assertEquals(listOf("h", "s", "p", "n", "z"), actions.map { it.strokeTarget!!.operation.code })
+        assertTrue(actions.all { it.tabTarget == null })
     }
 
     private fun assertPinyinTabs(keyboard: BaseKeyboard, layout: Layout) {
@@ -396,7 +409,7 @@ class StrokeAuxBarVisibilityTest {
                 assertTrue("AbovePreedit must tell its host to clear old content", updates.isNotEmpty())
                 assertEquals(empty, updates.last())
                 assertStrokeHidden(keyboard)
-                assertNull("AbovePreedit is rendered by the host, not BaseKeyboard", bar(keyboard))
+                assertNoStandaloneStrokeBar(keyboard)
             }
             expectHostCleared { keyboard.updateAuxBarActions(emptyList()) }
             // Existing pinyin forwarding is unchanged, including its separate pinned actions.
@@ -408,14 +421,14 @@ class StrokeAuxBarVisibilityTest {
             keyboard.refreshStyle()
             keyboard.updateStrokeFilter(state, hasPreedit = true)
             assertTrue(keyboard.showsStrokeControls)
-            assertNull(bar(keyboard))
+            assertNoStandaloneStrokeBar(keyboard)
             // Leave stale tabs cached and only toggle hasPreedit on an identical state.
             expectHostCleared { keyboard.updateStrokeFilter(state, hasPreedit = false) }
             expectHostCleared { keyboard.updateAuxBarActions(tabs) }
             expectHostCleared { keyboard.refreshStyle() }
             keyboard.updateStrokeFilter(state, hasPreedit = true)
             assertTrue(keyboard.showsStrokeControls)
-            assertNull(bar(keyboard))
+            assertNoStandaloneStrokeBar(keyboard)
             expectHostCleared { keyboard.updateStrokeFilter(state, hasPreedit = false) }
 
             layout.config = layout.config.copy(filterMode = CandidateFilterMode.PINYIN)

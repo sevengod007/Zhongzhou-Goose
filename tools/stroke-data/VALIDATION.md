@@ -4,7 +4,15 @@
 
 ## 已有云端基线与本轮待验证改动
 
-### 最新本地：笔画模式保留配置末键，九键与各布局支持划动
+### 最新本地：普通辅助笔画直接复用音节项
+
+当前HEAD为`6a7822b`，下节四行固定键与九键划动工作已推送。本轮按最新用户要求，仅改普通辅助栏Left/Right/Top/Bottom：去掉其独立`StrokeFilterBar/ScrollView`，五笔画作为带`StrokeActionTarget`的`AuxBarAction`走原`RecyclerView + AuxBarAdapter`显示和布局路径。Left/Right复用原行高函数，可见数量固定5；配置末键继续由原pinLastKey路径提供。字体、字号、边距、背景及按压样式跟随音节项；无编码回原快捷键、零匹配保留五项、可用性与旧会话保护不变。AbovePreedit、候选展开、识别规则及云工作流本轮不改。
+
+新增`AuxBarStrokeReuseTest`共8项源码（SDK28/35），覆盖共用视图/字体/主题样式、笔画与音节动作分流、上下文切换、取消/移出/标记取消/多指、不可用再恢复、回收及双向模式重绑的残留UP。已有`StrokeAuxBarVisibilityTest`9项及`VerticalAuxBarPinnedKeyTest`12项改为验证共享列表，保留五类字形、门禁、末键原视图/动作等断言。不再要求普通辅助笔画无视音节主题强制无背景，也不再使用独立可滚动五笔画视口断言。
+
+本轮改造仅在本地，未提交、推送、编译或运行上述Kotlin/Android测试；只做定向连接/分隔符/空白静态检查，不等于编译或产品测试。`6a7822b`及其云任务不能验证本轮未提交改造；本轮未查询旧任务终态。
+
+### 已推送历史：笔画模式保留配置末键，九键与各布局支持划动
 
 用户最新反馈四行九键有编码时五笔画替换了底部已配置固定键，并要求九键和所有布局支持划动。本轮恢复Left/Right普通辅助栏的pinLastKey设置：不是在五项筛选里加命令，仍使用原来的末辅助键视图、动作和占高，五类在剩余区域显示并兼顾低高度。关闭固定键、无自定义键或无编码时不额外显示固定键，Top/Bottom/AbovePreedit/候选展开不复制它；此前“有编码时笔画模式绝不附加pinLastKey”的说明/断言以此处新要求为准。拼音固定行高规则不变。
 
@@ -47,8 +55,9 @@ bash -n tools/test-direct-rime-frontend.sh
    - `core.StrokeFilterStateTest`、`core.DirectRimeInteractionContractTest`。
    - `input.keyboard.CandidateFilterSourceTest`、`StrokeGestureTrackerTest`、`StrokeGestureInputTest`、`TextKeyboardCandidateFilterFallbackTest`。
    - `input.preedit.PreeditStrokeDisplayTest`（12项显示用例，e81a1fd云测已通过，修复后仍需回归；涵盖指定五类字形、逐帧追加/撤清、编码不变时更新、无效状态清除、笔画独显、原数据/格式和UTF-16光标保持、截断提示移至编码区辅助文本行）。
-   - `input.keyboard.StrokeAuxBarVisibilityTest`（现9项宿主回归，SDK 28/35；原6项保留，新增3项覆盖pinLastKey开关往返、空配置/换键、拼音与笔画共用原底部键及动作；保留五项字形/无背景/编码显隐/零匹配/外置栏断言，新增未执行）。
-   - `input.keyboard.StrokeFilterBarStyleTest`（10项控件回归，SDK 23/28，覆盖仅五项、无常驻背景、三种样式与字体、低高度滚动、按下时会话身份与取消/多指安全）。
+   - `input.keyboard.StrokeAuxBarVisibilityTest`（现9项宿主回归，SDK 28/35；原6项保留，新增3项覆盖pinLastKey开关往返、空配置/换键、拼音与笔画共用原底部键及动作；现改为断言五项字形/共用音节适配器/编码显隐/零匹配/外置栏，未执行本轮改造后的用例）。
+   - `input.keyboard.AuxBarStrokeReuseTest`（8项新增共享适配器回归源码，SDK28/35；普通辅助栏复用音节项的样式和动作分流，含会话更新、双向重绑、回收、可用性变化及取消/多指；未执行）。
+   - `input.keyboard.StrokeFilterBarStyleTest`（10项既有控件回归，SDK 23/28；该控件仍供AbovePreedit和候选展开使用，普通辅助栏已不再实例化它）。
    - `input.keyboard.AuxBarTabLayoutTest`（8项算法用例；按用户确认的新规则更新2项旧预期，新增4项单音节、数量切换、视口变化和异常配置回归，尚未执行）。
    - `input.keyboard.VerticalAuxBarPinnedKeyTest`（现12项宿主用例，SDK 28/35；原8项保留，新增4项覆盖四行笔画区/底部键不重叠、低高度第五项可访问并可点、固定键原动作/最大占半、状态更新不打断按压、composeOverride与注册清理；新增未执行）。
    - `input.keyboard.StrokeGestureStartTest`（9项纯规则源码，字母/数字/KP/Android/文本单键与特殊键排除；未执行）。
@@ -66,7 +75,7 @@ bash -n tools/test-direct-rime-frontend.sh
 - “布局设置→辅助筛选栏→位置”下有“候选筛选方式”；拼音显示原数量、笔画固定五类；来回切换不丢原数量；位置无仍记模式。
 - 布局/子布局、普通/分体、metadata-only继承、显式覆盖、导入导出/复制/草稿保存一致；展开左栏继承当前来源布局。
 - 首字连续笔顺、零匹配时仍可用退格撤笔、展开/收起保持，换方案/编辑框/布局清除；全/字不错误重置；截断时“结果不全”只出现在编码区辅助文本行，五笔画栏不添加状态项。
-- 编码区、普通辅助栏和展开左栏统一 `㇐㇑㇓㇔㇖`；筛选区只五项，去掉“首字笔画”/序列标题/撤笔/清除，无常驻按键背景，仅按压反馈。左右普通辅助栏在pinLastKey开启且存在自定义键时保留底部原末键，关闭/空配置时不添加；候选展开及上下/外置栏不添加该固定键。四行九键与更低高度下五类应均可访问，固定键有独立空间，切换拼音/笔画/无编码/位置后不残留。
+- 编码区、普通辅助栏和展开左栏统一 `㇐㇑㇓㇔㇖`；筛选区只五项，去掉“首字笔画”/序列标题/撤笔/清除。普通辅助栏与音节共用视图、字体、边距和主题背景/反馈，不叠加笔画样式；AbovePreedit及候选展开本轮不改。左右普通辅助栏在pinLastKey开启且存在自定义键时保留底部原末键，关闭/空配置时不添加；候选展开及上下/外置栏不添加该固定键。四行九键与更低高度下五类应均可访问，固定键有独立空间，切换拼音/笔画/无编码/位置后不残留。
 - 本地或编辑框内嵌编码存在才显示笔画筛选；无编码恢复原辅助快捷键、AbovePreedit隐藏；仅剩候选不能保持五项常驻，零匹配但编码在则保留。验证上屏/清空/重新输入、切换普通与展开和布局重载。
 - 编码区显示 `原编码 笔画`：点按与划动逐笔同步，撤销/清空立即更新，零匹配仍显示；结束筛选后无残留。普通/展开/浮动显示一致；原编码在编辑框内时只在键盘编码区提示笔画，绝不写入编辑框。中间光标、Unicode补充平面和原高亮样式不受后缀影响。
 - 筛选后点击/空格/回车/数字/KP、分页/重名候选/删除/排序，必须选到对应原候选且保留引擎学习。

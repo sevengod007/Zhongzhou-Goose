@@ -31,7 +31,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.CallSuper
 import androidx.tracing.trace
@@ -58,6 +57,9 @@ import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.core.ScancodeMapping
+import org.fcitx.fcitx5.android.core.StrokeActionTarget
+import org.fcitx.fcitx5.android.core.StrokeOperation
+import org.fcitx.fcitx5.android.input.strokeSequenceGlyphs
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
@@ -303,8 +305,6 @@ abstract class BaseKeyboard(
     var candidateFilterSourceListener: (() -> Unit)? = null
     val candidateFilterSource: CandidateFilterSource get() = candidateFilterSourceProvider()
     val candidateFilterMode: CandidateFilterMode get() = candidateFilterSource.mode
-    private var strokeBar: StrokeFilterBar? = null
-    private var strokeBarScroll: ScrollView? = null
     private var auxBarPinnedRv: RecyclerView? = null
     private var lastAuxBarActions: List<AuxBarAction> = emptyList()
     var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
@@ -802,8 +802,6 @@ abstract class BaseKeyboard(
             }
         removeAllViews()
         auxBarInnerContainer = null
-        strokeBar = null
-        strokeBarScroll = null
         auxBarPinnedRv = null
         auxBarScrollableAdapter = null
         auxBarPinnedAdapter = null
@@ -918,8 +916,16 @@ abstract class BaseKeyboard(
                 .eachCount()
                 .maxByOrNull { it.value }
                 ?.key ?: 16f
-            val scrollableAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position, keyTextSize) { action ->
-                keyActionListener?.onKeyAction(KeyAction.AuxBarTrigger(action.tabTarget), KeyActionListener.Source.Keyboard)
+            val scrollableAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position,
+                keyTextSize, strokeState = { strokeFilterState }) { action ->
+                val target = action.strokeTarget
+                if (target != null) {
+                    if (showsStrokeControls && strokeFilterState.available && target.context == strokeFilterState.context) {
+                        onAction(KeyAction.StrokeFilter(target))
+                    }
+                } else {
+                    keyActionListener?.onKeyAction(KeyAction.AuxBarTrigger(action.tabTarget), KeyActionListener.Source.Keyboard)
+                }
             }
             scrollableRv.adapter = scrollableAdapter
             val keyAdapter = AuxBarKeyAdapter(
@@ -1061,36 +1067,6 @@ abstract class BaseKeyboard(
                     })
                 }
             }
-            val strokeControls = StrokeFilterBar(context, theme, isVertical, keyTextSize = keyTextSize) { target ->
-                onAction(KeyAction.StrokeFilter(target))
-            }.apply { visibility = View.GONE }
-            if (isVertical) {
-                // Reserve the existing bottom key holder outside the scrollable five-item area.
-                // Natural row heights let a short/four-row keyboard scroll instead of clipping
-                // the fifth category or allowing the filter to cover the pinned key.
-                val strokeScroll = ScrollView(context).apply {
-                    isFillViewport = true
-                    isNestedScrollingEnabled = true
-                    isVerticalScrollBarEnabled = false
-                    overScrollMode = OVER_SCROLL_NEVER
-                    background = null
-                    visibility = View.GONE
-                    addView(strokeControls, FrameLayout.LayoutParams(matchParent, wrapContent))
-                }
-                auxBarInnerLayout.add(strokeScroll, lParams(matchParent, 0) {
-                    topOfParent()
-                    above(auxBarLastKeyHolder!!)
-                    centerHorizontally()
-                })
-                strokeBarScroll = strokeScroll
-            } else {
-                auxBarInnerLayout.add(strokeControls, lParams(matchParent, 0) {
-                    topOfParent()
-                    bottomOfParent()
-                    centerHorizontally()
-                })
-            }
-            strokeBar = strokeControls
             auxBarPinnedRv = pinnedRv
             auxBarInnerContainer = auxBarInnerLayout
             auxBarScrollableAdapter = scrollableAdapter
@@ -1142,7 +1118,11 @@ abstract class BaseKeyboard(
         lastAuxBarActions = actions
         // Stroke mode replaces syllable tabs, not the layout's idle shortcut keys.
         // Never fall back to stale syllables when the real preedit just became empty.
-        val filterActions = if (candidateFilterMode == CandidateFilterMode.STROKE) emptyList() else actions
+        val filterActions = when {
+            showsStrokeControls -> strokeAuxBarActions()
+            candidateFilterMode == CandidateFilterMode.STROKE -> emptyList()
+            else -> actions
+        }
         val scrollable = filterActions.takeWhile { !it.isSeparator }
         val pinned = filterActions.drop(scrollable.size + 1).filter { !it.isSeparator }
         val cfg = auxBarConfig
@@ -1156,35 +1136,28 @@ abstract class BaseKeyboard(
         }
     }
 
+    private fun strokeAuxBarActions(): List<AuxBarAction> {
+        val warning = if (strokeFilterState.truncated) ", " + context.getString(R.string.stroke_filter_truncated) else ""
+        return listOf(
+            StrokeOperation.HORIZONTAL to R.string.stroke_filter_horizontal,
+            StrokeOperation.VERTICAL to R.string.stroke_filter_vertical,
+            StrokeOperation.LEFT_FALLING to R.string.stroke_filter_left_falling,
+            StrokeOperation.DOT to R.string.stroke_filter_dot,
+            StrokeOperation.TURN to R.string.stroke_filter_turn
+        ).mapIndexed { index, (operation, label) ->
+            AuxBarAction(id = -(index + 1), text = strokeSequenceGlyphs(operation.code),
+                strokeTarget = StrokeActionTarget(strokeFilterState.context, operation),
+                accessibilityLabel = context.getString(label) + warning,
+                enabled = strokeFilterState.available)
+        }
+    }
+
     private fun applyAuxBarContent(scrollable: List<AuxBarAction>, pinned: List<AuxBarAction>) {
         val cfg = auxBarConfig ?: return
         val customKeys = auxBarKeyDefs
-        val controls = strokeBar
-        if (showsStrokeControls && controls != null) {
-            auxBarScrollableRv?.apply { stopScroll(); visibility = View.GONE }
-            auxBarScrollableContainer?.let { container ->
-                clearAuxBarKeyViews(container)
-                container.visibility = View.GONE
-            }
-            auxBarScrollableItemViews.clear()
-            auxBarScrollableItemRowHeights.clear()
-            auxBarScrollableAdapter?.updateActions(emptyList())
-            auxBarPinnedAdapter?.updateActions(emptyList())
-            auxBarPinnedRv?.visibility = View.GONE
-            val isVertical = cfg.position == AuxBarPosition.Left || cfg.position == AuxBarPosition.Right
-            // Same configured bottom key, height and bindings as pinyin; it is not a sixth
-            // stroke command and is never installed in horizontal/AbovePreedit/expanded bars.
-            showAuxBarLastKey(if (isVertical && cfg.pinLastKey) customKeys else emptyList())
-            strokeBarScroll?.apply {
-                if (visibility != View.VISIBLE) scrollTo(0, 0)
-                visibility = View.VISIBLE
-            }
-            controls.visibility = View.VISIBLE
-            controls.bind(strokeFilterState)
-            return
-        }
-        controls?.visibility = View.GONE
-        strokeBarScroll?.apply { visibility = View.GONE; scrollTo(0, 0) }
+        // Keep both fingers in one stroke-item stream so a second finger cancels it.
+        // Ordinary syllable items retain RecyclerView's normal split-touch behavior.
+        auxBarScrollableRv?.isMotionEventSplittingEnabled = !showsStrokeControls
         auxBarPinnedRv?.visibility = View.VISIBLE
         auxBarScrollableRv?.visibility = View.VISIBLE
         val hasTabs = scrollable.isNotEmpty() || pinned.isNotEmpty()
@@ -1351,7 +1324,9 @@ abstract class BaseKeyboard(
         val adapter = auxBarScrollableAdapter ?: return
         // A zero-height viewport may persist; its layout listener retries when it gains height.
         if (rv.height <= 0) return
-        val visibleCount = auxBarConfig?.tabVisibleCount ?: AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT
+        // Stroke mode uses exactly five slots, through the same syllable sizing path.
+        val visibleCount = if (showsStrokeControls) 5f
+            else auxBarConfig?.tabVisibleCount ?: AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT
         val heights = resolveVerticalAuxBarTabItemHeights(rv.height, adapter.itemCount, visibleCount)
         adapter.setVerticalItemHeights(heights)
     }
@@ -4406,11 +4381,13 @@ class AuxBarAdapter(
     private val hMargin: Int,
     private val position: AuxBarPosition,
     private val keyTextSize: Float,
+    private val strokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState = { org.fcitx.fcitx5.android.core.StrokeFilterState() },
     private val onTrigger: (AuxBarAction) -> Unit
 ) : RecyclerView.Adapter<AuxBarAdapter.ViewHolder>() {
 
     private var actions = listOf<AuxBarAction>()
     private var verticalItemHeights = IntArray(0)
+    private val boundHolders = WeakHashMap<ViewHolder, Unit>()
 
     private val keyBorder: Boolean by lazy { ThemeManager.prefs.keyBorder.getValue() }
     private val keyBorderStroke: Boolean by lazy { ThemeManager.prefs.keyBorderStroke.getValue() }
@@ -4419,6 +4396,9 @@ class AuxBarAdapter(
     /** Returns true when the action list changed and the caller should reset scroll state. */
     fun updateActions(newActions: List<AuxBarAction>): Boolean {
         if (newActions == actions) return false
+        // Invalidate a pressed stroke immediately, not only on the next RecyclerView bind.
+        // This also covers unavailable -> available updates delivered before a layout pass.
+        boundHolders.keys.toList().forEach { it.invalidateStrokeAction(newActions) }
         actions = newActions
         notifyDataSetChanged()
         return true
@@ -4570,16 +4550,114 @@ class AuxBarAdapter(
                 ?: ViewGroup.LayoutParams.WRAP_CONTENT
             holder.view.layoutParams = lp
         }
-        holder.bind(action, onTrigger)
+        boundHolders[holder] = Unit
+        holder.bind(action, onTrigger, strokeState)
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        boundHolders.remove(holder)
+        holder.invalidateStrokeAction(emptyList())
+        super.onViewRecycled(holder)
     }
 
     class ViewHolder(val view: CustomGestureView) : RecyclerView.ViewHolder(view) {
         internal val label: AutoScaleTextView get() = view.tag as AutoScaleTextView
+        private var action: AuxBarAction? = null
+        private var pressedAction: AuxBarAction? = null
+        private var strokeTouchActive = false
+        // Keep swallowing a cancelled/rebound stroke's residual UP until the next DOWN,
+        // including when this holder has meanwhile become an ordinary syllable item.
+        private var strokeStream = false
+        private var trigger: (AuxBarAction) -> Unit = {}
+        private var currentStrokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState = {
+            org.fcitx.fcitx5.android.core.StrokeFilterState()
+        }
 
-        fun bind(action: AuxBarAction, onTrigger: (AuxBarAction) -> Unit) {
-            label.text = action.text
+        init {
+            view.onCancelGesturesListener = { cancelStrokeTouch() }
+            view.setOnTouchListener { _, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    strokeStream = action?.strokeTarget != null
+                    strokeTouchActive = strokeStream
+                    pressedAction = action?.takeIf {
+                        strokeStream && event.pointerCount == 1 && view.isEnabled &&
+                            inside(event) && strokeIsCurrent(it)
+                    }
+                    if (strokeStream) view.isPressed = pressedAction != null
+                }
+                if (!strokeStream) {
+                    false // Syllables retain CustomGestureView's original touch behavior.
+                } else {
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_MOVE -> if (!inside(event) || event.pointerCount != 1) {
+                            cancelStrokeTouch()
+                        }
+                        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN,
+                        MotionEvent.ACTION_POINTER_UP -> {
+                            cancelStrokeTouch()
+                            strokeTouchActive = false
+                        }
+                        MotionEvent.ACTION_UP -> {
+                            if (strokeTouchActive && pressedAction != null && inside(event) &&
+                                event.pointerCount == 1 && event.flags and MotionEvent.FLAG_CANCELED == 0) {
+                                view.performClick()
+                            }
+                            cancelStrokeTouch()
+                            strokeTouchActive = false
+                        }
+                    }
+                    true // RecyclerView may still intercept a drag and deliver CANCEL.
+                }
+            }
+            view.setOnClickListener {
+                val selected = if (strokeTouchActive) pressedAction else action
+                if (view.isEnabled && selected != null && selected.enabled &&
+                    (selected.strokeTarget == null || strokeIsCurrent(selected))) {
+                    trigger(selected)
+                }
+            }
+        }
+
+        private fun inside(event: MotionEvent): Boolean =
+            event.x >= 0 && event.x < view.width && event.y >= 0 && event.y < view.height
+
+        private fun strokeIsCurrent(value: AuxBarAction): Boolean {
+            val target = value.strokeTarget ?: return false
+            val state = currentStrokeState()
+            return value.enabled && state.available && target.context == state.context
+        }
+
+        fun cancelStrokeTouch() {
+            pressedAction = null
+            view.isPressed = false
+        }
+
+        fun invalidateStrokeAction(actions: List<AuxBarAction>) {
+            val bound = action ?: return
+            if (bound !in actions && (bound.strokeTarget != null || actions.any { it.strokeTarget != null })) {
+                view.cancelGestures()
+                cancelStrokeTouch()
+                strokeStream = true
+                view.isEnabled = false
+            }
+        }
+
+        fun bind(value: AuxBarAction, onTrigger: (AuxBarAction) -> Unit,
+            strokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState) {
+            if (action != value && (action?.strokeTarget != null || value.strokeTarget != null)) {
+                view.cancelGestures()
+                cancelStrokeTouch()
+                // A syllable DOWN must not become a stroke when its holder is rebound.
+                strokeStream = true
+            }
+            action = value
+            trigger = onTrigger
+            currentStrokeState = strokeState
+            label.text = value.text
             label.setFontTypeFace("key_main_font")
-            view.setOnClickListener { onTrigger(action) }
+            view.contentDescription = value.accessibilityLabel
+            view.isEnabled = value.enabled
+            view.alpha = if (value.enabled) 1f else 0.4f
         }
     }
 }

@@ -8,7 +8,6 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
@@ -91,14 +90,13 @@ class VerticalAuxBarPinnedKeyTest {
     private fun recycler(keyboard: BaseKeyboard): RecyclerView =
         ReflectionHelpers.getField(keyboard, "auxBarScrollableRv")
 
-    private fun strokeScroll(keyboard: BaseKeyboard): ScrollView =
-        ReflectionHelpers.getField(keyboard, "strokeBarScroll")
-
-    private fun strokeButtons(keyboard: BaseKeyboard): List<AutoScaleTextView> {
-        val bar = ReflectionHelpers.getField<StrokeFilterBar>(keyboard, "strokeBar")
-        assertEquals("the filter has five categories, not headings/undo/clear commands", 5, bar.childCount)
-        assertNull(bar.background)
-        return (0 until bar.childCount).map { bar.getChildAt(it) as AutoScaleTextView }
+    private fun strokeButtons(keyboard: BaseKeyboard): List<CustomGestureView> {
+        val rv = recycler(keyboard)
+        assertTrue(rv.adapter is AuxBarAdapter)
+        assertEquals("same syllable list, exactly five stroke categories", 5, rv.adapter!!.itemCount)
+        return (0 until 5).map { index ->
+            requireNotNull(rv.findViewHolderForAdapterPosition(index)).itemView as CustomGestureView
+        }
     }
 
     private fun showStrokes(keyboard: BaseKeyboard, height: Int) {
@@ -108,29 +106,25 @@ class VerticalAuxBarPinnedKeyTest {
     }
 
     private fun assertStrokeItemsReachableAbovePinnedKey(keyboard: BaseKeyboard) {
-        val scroll = strokeScroll(keyboard)
+        val rv = recycler(keyboard)
         val fixed = holder(keyboard)
-        val bar = scroll.getChildAt(0)
-        assertEquals(View.VISIBLE, scroll.visibility)
+        assertEquals(View.VISIBLE, rv.visibility)
         assertEquals(View.VISIBLE, fixed.visibility)
-        assertEquals(0, scroll.top)
-        assertEquals("the stroke viewport must stop before the existing bottom key", fixed.top, scroll.bottom)
+        assertEquals(0, rv.top)
+        assertTrue("shared syllable viewport cannot cover the fixed key", rv.bottom <= fixed.top)
         assertEquals(keyboard.height, fixed.bottom)
-        assertTrue(scroll.height > 0)
-        assertTrue(fixed.height > 0)
+        assertTrue(rv.height > 0 && fixed.height > 0)
         val items = strokeButtons(keyboard)
-        assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), items.map { it.text.toString() })
+        assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"),
+            items.map { (it.tag as AutoScaleTextView).text.toString() })
         items.forEach { item ->
             assertTrue(item.isEnabled)
             assertTrue(item.width > 0 && item.height > 0)
-            assertNull(item.background)
-            scroll.scrollTo(0, item.top)
+            assertEquals("reuse syllable sizing with a fixed count of five", rv.height / 5, item.height)
             val rect = Rect(0, 0, item.width, item.height)
             keyboard.offsetDescendantRectToMyCoords(item, rect)
-            assertTrue("each category must intersect the viewport after scrolling", rect.bottom > scroll.top && rect.top < scroll.bottom)
-            assertTrue("each category must be scrollable fully above the fixed key", rect.bottom <= fixed.top)
+            assertTrue(rect.top >= rv.top && rect.bottom <= fixed.top)
         }
-        scroll.scrollTo(0, 0)
     }
 
     @Test fun fourRowStrokeBarKeepsTheConfiguredBottomKeyAndAllFiveCategoriesReachable() {
@@ -146,8 +140,6 @@ class VerticalAuxBarPinnedKeyTest {
                     assertEquals(height / 4, holder(keyboard).height)
                     assertStrokeItemsReachableAbovePinnedKey(keyboard)
                     val fifth = strokeButtons(keyboard).last()
-                    val scroll = strokeScroll(keyboard)
-                    scroll.scrollTo(0, fifth.bottom)
                     val hit = Rect(0, 0, fifth.width, fifth.height)
                     keyboard.offsetDescendantRectToMyCoords(fifth, hit)
                     actions.clear()
@@ -167,7 +159,7 @@ class VerticalAuxBarPinnedKeyTest {
         }
     }
 
-    @Test fun oversizedFixedKeyStillLeavesAnIndependentScrollableStrokeViewport() {
+    @Test fun oversizedFixedKeyStillLeavesFiveSharedSyllableSlotsAboveIt() {
         val custom = listOf(AlphabetKey("x", "!"), AlphabetKey("y", "!").apply { rowHeightPercent = 90f })
         withKeyboard(keys = { custom }, config = {
             AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true, filterMode = CandidateFilterMode.STROKE)
@@ -176,11 +168,11 @@ class VerticalAuxBarPinnedKeyTest {
             showStrokes(keyboard, height)
             assertEquals(height / 2, holder(keyboard).height)
             assertStrokeItemsReachableAbovePinnedKey(keyboard)
-            assertTrue(strokeScroll(keyboard).canScrollVertically(1))
+            assertEquals(5, recycler(keyboard).adapter!!.itemCount)
             keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
             repeat(3) { layout(keyboard, height) }
             assertEquals(View.GONE, holder(keyboard).visibility)
-            assertEquals(View.GONE, strokeScroll(keyboard).visibility)
+            assertEquals(View.GONE, recycler(keyboard).visibility)
         }
     }
 
