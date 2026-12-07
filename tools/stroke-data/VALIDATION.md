@@ -4,7 +4,13 @@
 
 ## 已有云端基线与本轮待验证改动
 
-`c6b05ab`的Commit CI（run `47731407740`）已完成：ARM64 Release构建及APK资源/原生依赖/ART检查成功，App JVM 3541项中7项失败，build-logic 24项通过。失败是划动测试Fixture的空备用字符6项与旧布局JSON键集合断言1项。2026-12-07已在本地定向修正：Fixture使用非空备用字符，精确键集合加入`__meta__`并校验其`candidate_filter_mode=pinyin`；未删除/跳过测试，未改生产逻辑。修正后的代码尚未实际云端重跑，不能称7项已通过。该APK**不包含本地后续编码区笔画跟随显示、`㇐㇑㇓㇔㇖`统一字形、仅五项无背景样式及有编码才显示的修改**。新增和调整的测试源码及实机效果均待云端/设备验证，不能用旧构建结果代替。
+`e81a1fd`的Commit CI（run `47752452206`）已完成：ARM64 Release构建及APK资源/原生依赖/ART检查成功，App JVM 3587项中14项失败，build-logic 24项通过。旧7项失败已消除：StrokeGestureInputTest 6项、SubLayoutStorageLabelTest 10项全部通过；PreeditStrokeDisplayTest 12项、CandidateFilterSourceTest 6项也全部通过。
+
+新14项失败集中在五笔画标签为空：StrokeAuxBarVisibilityTest跨SDK执行12项/10失败，StrokeFilterBarStyleTest执行20项/4失败。用户实测反馈辅助筛选栏与展开栏均可操作但笔画不显示，与测试一致。共用StrokeFilterBar先赋字形再设置单行，后一步经TextView转换逻辑用父类空文本覆盖AutoScaleTextView自绘文本。
+
+本地已定向改为先设置单行、再赋`㇐㇑㇓㇔㇖`；原测试断言全部保留，并增加三种样式初始化后立即检查字形的断言。**该修正尚未编译或实际重跑，不能称14项已通过；已生成的e81a1fd APK仍有空白问题，不含此修正。** 不改点击、筛选、编码显隐、字体或背景规则，修复后的云测和设备显示均待验证。
+
+用户确认“统一固定行高”后，本地另将左右音节辅助栏改为始终按`可用音节区高度 / tabVisibleCount`计算每项高度，移除少量音节均分铺满的分支。单音节只占顶部一行，不足留空、超出滚动；九键和二十六键共用规则。底部固定键占用空间的算法、空闲快捷键、上下/外置/展开栏及五笔画栏均不改。已调整旧算法预期，新增4项算法与2项键盘宿主回归源码；**这些测试尚未执行，现有e81a1fd APK不包含此改动。**
 
 ## 当前允许且已运行的检查
 
@@ -22,9 +28,11 @@ bash -n tools/test-direct-rime-frontend.sh
 2. `:app:testFxDebugUnitTest`（不只跑新测试，防止旧布局存储及候选接口回归）；新测试包括：
    - `core.StrokeFilterStateTest`、`core.DirectRimeInteractionContractTest`。
    - `input.keyboard.CandidateFilterSourceTest`、`StrokeGestureTrackerTest`、`StrokeGestureInputTest`、`TextKeyboardCandidateFilterFallbackTest`。
-   - `input.preedit.PreeditStrokeDisplayTest`（12项显示用例，尚未执行；涵盖指定五类字形、逐帧追加/撤清、编码不变时更新、无效状态清除、笔画独显、原数据/格式和UTF-16光标保持、截断提示移至编码区辅助文本行）。
+   - `input.preedit.PreeditStrokeDisplayTest`（12项显示用例，e81a1fd云测已通过，修复后仍需回归；涵盖指定五类字形、逐帧追加/撤清、编码不变时更新、无效状态清除、笔画独显、原数据/格式和UTF-16光标保持、截断提示移至编码区辅助文本行）。
    - `input.keyboard.StrokeAuxBarVisibilityTest`（6项宿主回归，SDK 28/35，覆盖四种内置位置与AbovePreedit、相同筛选状态只变编码显隐、无编码回退、零匹配、拼音及固定快捷键配置保留）。
    - `input.keyboard.StrokeFilterBarStyleTest`（10项控件回归，SDK 23/28，覆盖仅五项、无常驻背景、三种样式与字体、低高度滚动、按下时会话身份与取消/多指安全）。
+   - `input.keyboard.AuxBarTabLayoutTest`（8项算法用例；按用户确认的新规则更新2项旧预期，新增4项单音节、数量切换、视口变化和异常配置回归，尚未执行）。
+   - `input.keyboard.VerticalAuxBarPinnedKeyTest`（8项宿主用例，SDK 28/35；新增2项覆盖左右栏少量音节靠上留空、滚动后回到单音节、尺寸变化及底部固定键不受影响，尚未执行）。
    - `ui.main.settings.behavior.data.LayoutCandidateFilterModeTest`（12项源码用例）。
    - `direct-rime`的Snapshot回归及原有候选/布局共享/保存测试。
 3. 仅编译交付 `arm64-v8a` 测试包，检查最终合并Manifest/权限/Provider、目标包名与签名；不能只凭build.gradle判定成品。Commit CI的构建矩阵与发布完整性校验均只要求此ABI；Direct Rime CI的x86_64模拟器仍可做内部测试，但不交付其APK。
@@ -47,4 +55,4 @@ bash -n tools/test-direct-rime-frontend.sh
 
 ## 不应隐瞒的限制
 
-当前前2000候选扫描、缺笔顺不匹配；无法安全识别的特殊快捷键/标点在筛选中先被消耗并退出筛选。任意第三方外部引擎、复杂Lua方案、设备误触率/延迟未获验证。已有`c6b05ab`临时测试签名APK，不包含本轮编码区笔画显示修改；没有固定签名或跨构建覆盖安装承诺。
+当前前2000候选扫描、缺笔顺不匹配；无法安全识别的特殊快捷键/标点在筛选中先被消耗并退出筛选。任意第三方外部引擎、复杂Lua方案、设备误触率/延迟未获验证。已有`e81a1fd`临时测试签名APK，包含编码区后缀与精简样式，但五笔画栏文字为空；不包含本次初始化顺序修正，不能作为修复后的验证产物；没有固定签名或跨构建覆盖安装承诺。

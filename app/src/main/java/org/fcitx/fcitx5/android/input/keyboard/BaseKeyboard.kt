@@ -1305,8 +1305,8 @@ abstract class BaseKeyboard(
     }
 
     /**
-     * 根据纵向 tabs RecyclerView 当前高度设置 item 高度。不超过可见数量的 tab 均分
-     * 可用高度；更多时按 [AuxBarConfig.tabVisibleCount] 显示并显示滚动条，交给 RecyclerView 滚动。
+     * 根据纵向 tabs RecyclerView 当前高度和 [AuxBarConfig.tabVisibleCount] 固定 item 高度，
+     * 不随音节数量拉伸；不足时靠上留空，超出可用高度时交给 RecyclerView 滚动。
      */
     private fun relayoutVerticalAuxBarTabs() {
         val rv = auxBarScrollableRv ?: return

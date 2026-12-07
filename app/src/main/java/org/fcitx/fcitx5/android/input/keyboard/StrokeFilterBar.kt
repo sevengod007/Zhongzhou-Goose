@@ -89,10 +89,12 @@ class StrokeFilterBar(
 
     private fun button(operation: StrokeOperation): AutoScaleTextView =
         AutoScaleTextView(context).apply {
-            text = strokeSequenceGlyphs(operation.code)
             scaleMode = AutoScaleTextView.Mode.Proportional
             gravity = Gravity.CENTER
             isSingleLine = true
+            // TextView's single-line transformation reapplies its own empty backing text.
+            // Assign the AutoScaleTextView glyph afterwards so it is not cleared again.
+            text = strokeSequenceGlyphs(operation.code)
             setPadding(horizontalPadding, verticalMargin, horizontalPadding, verticalMargin)
             setTextColor(if (style == Style.EXPANDED) theme.candidateTextColor else theme.keyTextColor)
             isFocusable = false

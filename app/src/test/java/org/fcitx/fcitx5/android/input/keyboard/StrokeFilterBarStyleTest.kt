@@ -58,8 +58,10 @@ class StrokeFilterBarStyleTest {
                 border.setValue(borderEnabled)
                 for (style in StrokeFilterBar.Style.values()) {
                     val bar = StrokeFilterBar(context, theme, style != StrokeFilterBar.Style.ABOVE_PREEDIT, style) {}
-                    bar.bind(StrokeFilterState("hs", true, false, first))
                     val keys = buttons(bar)
+                    assertEquals("$style must have glyphs immediately after construction",
+                        glyphs, keys.map { it.text.toString() })
+                    bar.bind(StrokeFilterState("hs", true, false, first))
                     assertEquals(glyphs, keys.map { it.text.toString() })
                     assertEquals(descriptions.map(context::getString), keys.map { it.contentDescription.toString() })
                     assertNull(bar.background)
@@ -201,11 +203,13 @@ class StrokeFilterBarStyleTest {
         listOf(auxiliary, above).forEach { it.bind(StrokeFilterState("hs", true, false, first)) }
         buttons(auxiliary).forEachIndexed { index, key ->
             assertSame(oldAuxiliary[index], key)
+            assertEquals(glyphs[index], key.text.toString())
             assertEquals(31f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
             assertEquals(Typeface.SERIF, key.typeface)
         }
         buttons(above).forEachIndexed { index, key ->
             assertSame(oldAbove[index], key)
+            assertEquals(glyphs[index], key.text.toString())
             assertEquals(27f * context.resources.displayMetrics.scaledDensity, key.textSize, 0.01f)
             assertEquals(Typeface.MONOSPACE, key.typeface)
         }

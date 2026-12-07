@@ -103,6 +103,62 @@ class VerticalAuxBarPinnedKeyTest {
         }
     }
 
+    @Test fun sparseSyllablesUseConfiguredRowHeightAndStayAtTopOnBothSides() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            for (keyCount in listOf(0, 4)) {
+                withKeyboard(position, { List(keyCount) { AlphabetKey("x", "!") } }) { keyboard ->
+                    for (count in listOf(1, 3, 6)) {
+                        showTabs(keyboard, 400, count)
+                        val rv = recycler(keyboard)
+                        val expectedHeight = (rv.height / 6.5f).toInt()
+                        assertTrue(expectedHeight > 0)
+                        assertEquals(count, rv.adapter!!.itemCount)
+                        repeat(count) { index ->
+                            val item = requireNotNull(rv.findViewHolderForAdapterPosition(index)).itemView
+                            assertEquals(expectedHeight, item.height)
+                            assertEquals(index * expectedHeight, item.top)
+                        }
+                        val last = requireNotNull(rv.findViewHolderForAdapterPosition(count - 1)).itemView
+                        assertTrue("Unused syllable slots must stay empty", last.bottom < rv.height)
+                        assertFalse(rv.canScrollVertically(1))
+                        assertEquals(if (keyCount == 0) View.GONE else View.VISIBLE,
+                            holder(keyboard).visibility)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun scrollingThenReturningToOneSyllableResetsToTopWithoutStretching() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            withKeyboard(position, { List(4) { AlphabetKey("x", "!") } }) { keyboard ->
+                showTabs(keyboard, 400, 12)
+                val rv = recycler(keyboard)
+                val pinnedItem = holder(keyboard).getChildAt(0)
+                val pinnedHeight = holder(keyboard).height
+                assertTrue(rv.canScrollVertically(1))
+                rv.scrollBy(0, rv.height)
+                assertTrue(rv.computeVerticalScrollOffset() > 0)
+
+                showTabs(keyboard, 400, 1)
+                val single = requireNotNull(rv.findViewHolderForAdapterPosition(0)).itemView
+                assertEquals(0, single.top)
+                assertEquals(0, rv.computeVerticalScrollOffset())
+                assertEquals((rv.height / 6.5f).toInt(), single.height)
+                assertTrue(single.bottom < rv.height)
+                assertSame(pinnedItem, holder(keyboard).getChildAt(0))
+                assertEquals(pinnedHeight, holder(keyboard).height)
+
+                showTabs(keyboard, 600, 1)
+                val resized = requireNotNull(rv.findViewHolderForAdapterPosition(0)).itemView
+                assertEquals(0, resized.top)
+                assertEquals((rv.height / 6.5f).toInt(), resized.height)
+                assertTrue(resized.bottom < rv.height)
+                assertSame(pinnedItem, holder(keyboard).getChildAt(0))
+            }
+        }
+    }
+
     @Test fun scrollingASmallViewportDoesNotCrash() {
         val first = AlphabetKey("x", "!")
         val last = AlphabetKey("y", "!").apply { rowHeightPercent = 90f }
