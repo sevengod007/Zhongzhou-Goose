@@ -73,7 +73,8 @@ class StrokeGestureStartTest {
 
     @Test fun namedSpaceEditingAndNavigationActionsKeepTheirOwnGestures() {
         for (code in listOf("space", "BackSpace", "Return", "Tab", "Escape", "Left", "Up",
-            "Shift_L", "Control_L", "KP_Enter", "KP_Add", "apostrophe", "comma", "exclam")) {
+            "Shift_L", "Control_L", "KP_Enter", "KP_Add", "comma", "exclam",
+            "quotedbl", "quoteleft", "slash", "semicolon", "leftsinglequotemark", "rightsinglequotemark")) {
             assertFalse(code, tap(KeyRef.Fcitx(code)).canStartStrokeGesture())
             assertFalse(code, KeyAction.FcitxKeyAction(code).canStartStrokeGesture())
         }
@@ -106,6 +107,71 @@ class StrokeGestureStartTest {
         for (text in listOf("", " ", "\t", "\n", "abc", "12", "!", ".", "㇐", "😀", "\uD800")) {
             assertFalse(text, KeyAction.CommitAction(text).canStartStrokeGesture())
             assertFalse(text, MacroAction(listOf(MacroStep.Text(text))).canStartStrokeGesture())
+        }
+    }
+
+    @Test fun fcitxSeparatorActionsAndSingleTapMacrosCanStartWithoutLetterHandover() {
+        for (code in listOf("apostrophe", "quoteright", "'")) {
+            for (action in listOf(KeyAction.FcitxKeyAction(code), tap(KeyRef.Fcitx(code)))) {
+                assertTrue(code, action.canStartStrokeGesture())
+                assertFalse(code, action.isSingleVirtualLetterTap())
+            }
+        }
+    }
+
+    @Test fun separatorSymbolAndAndroidSingleTapMacroCanStartButNotOtherPunctuation() {
+        val actions = listOf(KeyAction.SymAction(KeySym('\''.code)),
+            tap(KeyRef.Android(KeyEvent.KEYCODE_APOSTROPHE)))
+        for (action in actions) {
+            assertTrue(action.toString(), action.canStartStrokeGesture())
+            assertFalse(action.isSingleVirtualLetterTap())
+        }
+        for (code in listOf(KeyEvent.KEYCODE_COMMA, KeyEvent.KEYCODE_PERIOD, KeyEvent.KEYCODE_GRAVE,
+            KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_MINUS)) {
+            assertFalse(code.toString(), tap(KeyRef.Android(code)).canStartStrokeGesture())
+        }
+        for (sym in listOf('"'.code, '`'.code, '/'.code, ','.code, ';'.code,
+            0x01002018, 0x01002019, 0x0100ff07)) {
+            assertFalse(sym.toString(), KeyAction.SymAction(KeySym(sym)).canStartStrokeGesture())
+        }
+    }
+
+    @Test fun separatorTextActionsMustContainExactlyOneAsciiApostrophe() {
+        assertTrue(KeyAction.CommitAction("'").canStartStrokeGesture())
+        assertTrue(MacroAction(listOf(MacroStep.Text("'"))).canStartStrokeGesture())
+        assertFalse(KeyAction.CommitAction("'").isSingleVirtualLetterTap())
+        assertFalse(MacroAction(listOf(MacroStep.Text("'"))).isSingleVirtualLetterTap())
+        for (text in listOf("''", "a'", "'a", " '", "' ", "’", "‘", "＇", "\"", "`")) {
+            assertFalse(text, KeyAction.CommitAction(text).canStartStrokeGesture())
+            assertFalse(text, MacroAction(listOf(MacroStep.Text(text))).canStartStrokeGesture())
+        }
+    }
+
+    @Test fun separatorActionsKeepReleaseModifierAndMultiStepProtections() {
+        assertFalse(KeyAction.FcitxKeyAction("apostrophe", up = true).canStartStrokeGesture())
+        assertFalse(KeyAction.SymAction(KeySym('\''.code), up = true).canStartStrokeGesture())
+        val masks = listOf(KeyStates.Empty, KeyStates(KeyState.NumLock),
+            KeyStates(KeyState.Virtual, KeyState.Shift), KeyStates(KeyState.Virtual, KeyState.Ctrl),
+            KeyStates(KeyState.Virtual, KeyState.Alt), KeyStates(KeyState.Virtual, KeyState.Repeat))
+        for (states in masks) {
+            assertFalse(KeyAction.FcitxKeyAction("apostrophe", states = states).canStartStrokeGesture())
+            assertFalse(KeyAction.SymAction(KeySym('\''.code), states).canStartStrokeGesture())
+        }
+        for (code in listOf("Control+apostrophe", "Shift+apostrophe", "ALT_apostrophe")) {
+            assertFalse(code, tap(KeyRef.Fcitx(code)).canStartStrokeGesture())
+            assertFalse(code, KeyAction.FcitxKeyAction(code).canStartStrokeGesture())
+        }
+        val separator = MacroStep.Tap(listOf(KeyRef.Fcitx("apostrophe")))
+        val androidSeparator = KeyRef.Android(KeyEvent.KEYCODE_APOSTROPHE)
+        for (action in listOf(MacroAction(listOf(separator, separator)),
+            MacroAction(listOf(separator, MacroStep.Text("a"))),
+            MacroAction(listOf(MacroStep.Tap(listOf(KeyRef.Fcitx("apostrophe"), KeyRef.Fcitx("2"))))),
+            MacroAction(listOf(MacroStep.Tap(listOf(androidSeparator, KeyRef.Android(KeyEvent.KEYCODE_A))))),
+            MacroAction(listOf(MacroStep.Down(listOf(KeyRef.Fcitx("apostrophe"))))),
+            MacroAction(listOf(MacroStep.Up(listOf(androidSeparator)))),
+            MacroAction(listOf(MacroStep.Shortcut(listOf(KeyRef.Fcitx("Control_L")), KeyRef.Fcitx("apostrophe")))),
+            MacroAction(listOf(MacroStep.Shortcut(listOf(KeyRef.Android(KeyEvent.KEYCODE_SHIFT_LEFT)), androidSeparator))))) {
+            assertFalse(action.toString(), action.canStartStrokeGesture())
         }
     }
 

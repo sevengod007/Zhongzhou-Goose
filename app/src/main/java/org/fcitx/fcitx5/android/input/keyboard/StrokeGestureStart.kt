@@ -10,7 +10,8 @@ import org.fcitx.fcitx5.android.core.KeyStates
 /**
  * Stroke starts describe input keys, not a layout name or its displayed label.
  * Nine-key layouts commonly use digit macros or NumPadKey instead of letter actions.
- * Keep this separate from isSingleVirtualLetterTap: digits must not gain letter handover.
+ * A single ASCII apostrophe is also allowed for composition-separator (分词) keys.
+ * Keep this separate from isSingleVirtualLetterTap: digits and separators must not gain letter handover.
  * The keyboard-level preference, composition availability and hold guards still apply.
  */
 internal fun KeyAction.canStartStrokeGesture(): Boolean = when (this) {
@@ -22,7 +23,8 @@ internal fun KeyAction.canStartStrokeGesture(): Boolean = when (this) {
             is KeyRef.Fcitx -> key.code.isStrokeInputCode()
             is KeyRef.Android -> key.code in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z ||
                 key.code in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 ||
-                key.code in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9
+                key.code in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 ||
+                key.code == KeyEvent.KEYCODE_APOSTROPHE
             null -> false
         }
         is MacroStep.Text -> step.text.isStrokeInputText()
@@ -40,7 +42,10 @@ private fun String.isStrokeInputCode(): Boolean {
 
 private fun isStrokeInputSym(sym: Int): Boolean =
     sym in FcitxKeyMapping.FcitxKey_KP_0..FcitxKeyMapping.FcitxKey_KP_9 ||
-        Character.isLetterOrDigit(KeyCodec.toUnicode(sym))
+        KeyCodec.toUnicode(sym).isStrokeInputCodePoint()
 
 private fun String.isStrokeInputText(): Boolean =
-    isNotEmpty() && codePointCount(0, length) == 1 && Character.isLetterOrDigit(codePointAt(0))
+    isNotEmpty() && codePointCount(0, length) == 1 && codePointAt(0).isStrokeInputCodePoint()
+
+// Do not enable punctuation in general: only ASCII apostrophe is a composition separator.
+private fun Int.isStrokeInputCodePoint(): Boolean = this == '\''.code || Character.isLetterOrDigit(this)

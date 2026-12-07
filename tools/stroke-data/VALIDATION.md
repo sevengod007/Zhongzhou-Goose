@@ -4,7 +4,17 @@
 
 ## 已有云端基线与本轮待验证改动
 
-### 最新本地：普通辅助笔画直接复用音节项
+### 最新本地：九键分词单引号可作为划动起点
+
+当前HEAD为`bed3321`。普通辅助笔画复用音节显示的改造已推送并触发run`47847051711`；本轮不查询旧任务终态，也不将旧构建当作本次验证。最新只修改`StrokeGestureStart.kt`的输入资格：单个ASCII单引号与字母/数字共用判断，覆盖Fcitx的`apostrophe`/`quoteright`/`'`及符号动作、Android单键宏`KEYCODE_APOSTROPHE`和单字符文本`'`。不按显示标签猜分词，不开放其他标点、多步/多键宏、修饰快捷键或功能键；字母滑入交接保持独立。
+
+短按仍执行原分词动作，达到原接管条件后只发送笔画、取消原点击/下滑；有编码时的`composeOverride`和样式重绑复用现有绑定。开关、组合可用性、长按、CANCEL、多指和残留UP保护未改。新增4项纯规则与6项真实BaseKeyboard绑定/触摸回归源码，共10项；两类现分别为13项和12项。所有新增Kotlin/Android回归均未执行；本轮只做定向源码/分隔符/空白检查，不是Kotlin语法、类型、编译或产品验证。
+
+本轮尚未提交、推送、触发新CI、本地编译、安装或发布。`bed3321`及此前的任何云构建均不包含此次未提交的分词起笔修正。识别几何与阈值、引擎/前2000候选扫描、辅助显示和云工作流不变。
+
+### 已推送历史：普通辅助笔画直接复用音节项
+
+以下为该次改造提交前的记录；该改造现已推送为`bed3321`并触发run`47847051711`，不要将历史中的“未提交”当作当前状态。
 
 当前HEAD为`6a7822b`，下节四行固定键与九键划动工作已推送。本轮按最新用户要求，仅改普通辅助栏Left/Right/Top/Bottom：去掉其独立`StrokeFilterBar/ScrollView`，五笔画作为带`StrokeActionTarget`的`AuxBarAction`走原`RecyclerView + AuxBarAdapter`显示和布局路径。Left/Right复用原行高函数，可见数量固定5；配置末键继续由原pinLastKey路径提供。字体、字号、边距、背景及按压样式跟随音节项；无编码回原快捷键、零匹配保留五项、可用性与旧会话保护不变。AbovePreedit、候选展开、识别规则及云工作流本轮不改。
 
@@ -60,8 +70,8 @@ bash -n tools/test-direct-rime-frontend.sh
    - `input.keyboard.StrokeFilterBarStyleTest`（10项既有控件回归，SDK 23/28；该控件仍供AbovePreedit和候选展开使用，普通辅助栏已不再实例化它）。
    - `input.keyboard.AuxBarTabLayoutTest`（8项算法用例；按用户确认的新规则更新2项旧预期，新增4项单音节、数量切换、视口变化和异常配置回归，尚未执行）。
    - `input.keyboard.VerticalAuxBarPinnedKeyTest`（现12项宿主用例，SDK 28/35；原8项保留，新增4项覆盖四行笔画区/底部键不重叠、低高度第五项可访问并可点、固定键原动作/最大占半、状态更新不打断按压、composeOverride与注册清理；新增未执行）。
-   - `input.keyboard.StrokeGestureStartTest`（9项纯规则源码，字母/数字/KP/Android/文本单键与特殊键排除；未执行）。
-   - `input.keyboard.StrokeGestureLayoutTest`（6项真实BaseKeyboard绑定/dispatch源码，数字宏/KP起笔、四行跨键不泄漏点击和下滑、短按保留、开关/可用性门禁、组合态和重载清理；SDK28，未执行）。
+   - `input.keyboard.StrokeGestureStartTest`（现13项纯规则源码，新增4项覆盖分词单引号的Fcitx/Android/符号/文本表示、其他标点排除、抬手/修饰/多步/多键保护及不参与字母移交；未执行本轮用例）。
+   - `input.keyboard.StrokeGestureLayoutTest`（现12项真实BaseKeyboard绑定/dispatch源码，保留原6项，新增6项覆盖分词Fcitx/Android/文本绑定、不按标签授权、短按保留、接管不泄漏/残留UP、全选→分词组合态/样式重绑、开关/可用性门禁及接管前后CANCEL；SDK28，本轮未执行）。
    - `ui.main.settings.behavior.data.LayoutCandidateFilterModeTest`（12项源码用例）。
    - `direct-rime`的Snapshot回归及原有候选/布局共享/保存测试。
 3. 仅编译交付 `arm64-v8a` 测试包，检查最终合并Manifest/权限/Provider、目标包名与签名；不能只凭build.gradle判定成品。Commit CI的构建矩阵与发布完整性校验均只要求此ABI；Direct Rime CI的x86_64模拟器仍可做内部测试，但不交付其APK。
@@ -79,7 +89,7 @@ bash -n tools/test-direct-rime-frontend.sh
 - 本地或编辑框内嵌编码存在才显示笔画筛选；无编码恢复原辅助快捷键、AbovePreedit隐藏；仅剩候选不能保持五项常驻，零匹配但编码在则保留。验证上屏/清空/重新输入、切换普通与展开和布局重载。
 - 编码区显示 `原编码 笔画`：点按与划动逐笔同步，撤销/清空立即更新，零匹配仍显示；结束筛选后无残留。普通/展开/浮动显示一致；原编码在编辑框内时只在键盘编码区提示笔画，绝不写入编辑框。中间光标、Unicode补充平面和原高亮样式不受后缀影响。
 - 筛选后点击/空格/回车/数字/KP、分页/重名候选/删除/排序，必须选到对应原候选且保留引擎学习。
-- 按键行为开关默认关闭；开启后各文字/分体/九键及数字布局的字母/数字输入键可起笔，覆盖数字宏、KP数字、Android单键宏、单字符文本宏和组合态重绑。五类轨迹/折线、短按/长按/空格光标/退格、CANCEL、多指、跨键、布局变化、快速连续笔画均需回归；关闭开关/组合不可用/编辑预览不可接管，数字不能因此获得字母滑入交接，多步宏与修饰快捷键保留原行为。
+- 按键行为开关默认关闭；开启后各文字/分体/九键及数字布局的字母/数字/ASCII分词单引号输入键可起笔，覆盖数字和分词宏、KP数字、Android单键宏、单字符文本宏和组合态重绑。分词短按保留原动作，接管后无单引号或下滑宏泄漏，退出组合态/重载后不保留失效起笔资格。五类轨迹/折线、短按/长按/空格光标/退格、CANCEL、多指、跨键、布局变化、快速连续笔画均需回归；关闭开关/组合不可用/编辑预览不可接管，数字和分词键不获得字母滑入交接，其余标点、多步/多键宏与修饰快捷键保留原行为。
 - 真实设备上验证最窄侧栏、低高度上下栏、AbovePreedit外栏、分体和浮动；确认点捺字形与触摸区可用。
 
 ## 不应隐瞒的限制

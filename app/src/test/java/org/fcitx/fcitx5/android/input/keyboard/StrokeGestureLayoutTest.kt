@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.graphics.Rect
 import android.os.Looper
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import androidx.activity.ComponentActivity
@@ -39,6 +40,10 @@ class StrokeGestureLayoutTest {
     private fun digit(code: String, letters: String = code) = MacroKey(
         label = code, displayText = letters, tap = tap(code),
         swipeDown = MacroAction(listOf(MacroStep.Text("not-a-stroke"))), swipeDownLabel = "alt"
+    )
+    private fun separator() = MacroKey(
+        label = "'", displayText = "分词", tap = tap("apostrophe"),
+        swipeDown = MacroAction(listOf(MacroStep.Text("separator-swipe"))), swipeDownLabel = "alt"
     )
     private val contextId = StrokeActionContext(11, 4)
 
@@ -109,19 +114,32 @@ class StrokeGestureLayoutTest {
     }
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(120))
 
-    private fun gesture(keyboard: BaseKeyboard, key: KeyView, dyDp: Int, move: Boolean = true) {
-        val rect = Rect(0, 0, key.width, key.height)
-        keyboard.offsetDescendantRectToMyCoords(key, rect)
-        assertTrue("real key must have a hit rectangle", !rect.isEmpty)
-        val down = SystemClock.uptimeMillis()
-        fun send(action: Int, dy: Int, after: Long) {
+    private fun assertSeparatorTap(actions: List<KeyAction>) {
+        val keyEvents = actions.filterIsInstance<KeyAction.FcitxKeyAction>()
+        assertEquals(listOf("apostrophe", "apostrophe"), keyEvents.map { it.act })
+        assertEquals(listOf(false, true), keyEvents.map { it.up })
+        assertEquals(listOf(KeyAction.MacroConsumedAction), actions.filterNot { it is KeyAction.FcitxKeyAction })
+    }
+
+    private class TouchStream(private val keyboard: BaseKeyboard, key: KeyView) {
+        private val rect = Rect(0, 0, key.width, key.height).also {
+            keyboard.offsetDescendantRectToMyCoords(key, it)
+            assertTrue("real key must have a hit rectangle", !it.isEmpty)
+        }
+        private val down = SystemClock.uptimeMillis()
+
+        fun send(action: Int, dyDp: Int = 0, after: Long = 0) {
             val event = MotionEvent.obtain(down, down + after, action,
-                rect.exactCenterX(), rect.exactCenterY() + keyboard.dp(dy), 0)
+                rect.exactCenterX(), rect.exactCenterY() + keyboard.dp(dyDp), 0)
             try { assertTrue(keyboard.dispatchTouchEvent(event)) } finally { event.recycle() }
         }
-        send(MotionEvent.ACTION_DOWN, 0, 0)
-        if (move) send(MotionEvent.ACTION_MOVE, dyDp, 20)
-        send(MotionEvent.ACTION_UP, dyDp, 40)
+    }
+
+    private fun gesture(keyboard: BaseKeyboard, key: KeyView, dyDp: Int, move: Boolean = true) {
+        val touch = TouchStream(keyboard, key)
+        touch.send(MotionEvent.ACTION_DOWN)
+        if (move) touch.send(MotionEvent.ACTION_MOVE, dyDp, 20)
+        touch.send(MotionEvent.ACTION_UP, dyDp, 40)
     }
 
     @Test fun mainDigitMacroAndNumPadBindingsWorkWithoutExpandingLetterHandover() {
@@ -194,6 +212,118 @@ class StrokeGestureLayoutTest {
                 settle()
                 assertEquals(1, actions.filterIsInstance<KeyAction.SymAction>().size)
                 assertTrue(actions.none { it is KeyAction.StrokeFilter })
+            }
+        }
+    }
+
+    @Test fun separatorMacroUsesActualTapBindingAndDoesNotGainLetterHandover() {
+        val androidTap = MacroAction(listOf(MacroStep.Tap(listOf(KeyRef.Android(KeyEvent.KEYCODE_APOSTROPHE)))))
+        val textTap = MacroAction(listOf(MacroStep.Text("'")))
+        val falseLabel = MacroKey(label = "分词", displayText = "仅标签分词",
+            tap = MacroAction(listOf(MacroStep.Edit("selectAll"))))
+        val rows = listOf(listOf(separator(),
+            MacroKey(label = "Android分词", tap = androidTap),
+            MacroKey(label = "文本分词", tap = textTap), falseLabel))
+        withKeyboard(rows) { keyboard, _ ->
+            for (label in listOf("分词", "Android分词", "文本分词")) {
+                val bound = key(keyboard, label)
+                assertTrue(label, bound.strokeStartEnabled)
+                assertFalse(label, bound.letterTapHandoverEnabled)
+            }
+            val labelOnly = keys(keyboard).single { !it.strokeStartEnabled }
+            assertFalse(labelOnly.letterTapHandoverEnabled)
+            assertEquals(4, keys(keyboard).size)
+        }
+    }
+
+    @Test fun shortSeparatorMacroTapStillEmitsApostropheAndNoStroke() {
+        withKeyboard(listOf(listOf(separator()))) { keyboard, actions ->
+            gesture(keyboard, key(keyboard, "分词"), 0, move = false)
+            settle()
+            assertSeparatorTap(actions)
+            assertTrue(keys(keyboard).none { it.isPressed })
+        }
+    }
+
+    @Test fun separatorStrokeDispatchesOnceWithoutApostropheOrSwipeLeak() {
+        withKeyboard(listOf(listOf(separator()))) { keyboard, actions ->
+            val touch = TouchStream(keyboard, key(keyboard, "分词"))
+            touch.send(MotionEvent.ACTION_DOWN)
+            touch.send(MotionEvent.ACTION_MOVE, 70, 20)
+            touch.send(MotionEvent.ACTION_UP, 90, 40)
+            touch.send(MotionEvent.ACTION_UP, 90, 41)
+            settle()
+            assertEquals(listOf(KeyAction.StrokeFilter(
+                StrokeActionTarget(contextId, StrokeOperation.VERTICAL))), actions)
+            assertTrue(keys(keyboard).none { it.isPressed })
+        }
+    }
+
+    @Test fun composeOverrideSelectAllToSeparatorRebindsStrokeEligibilityAndActions() {
+        val base = MacroKey(label = "全选", tap = MacroAction(listOf(MacroStep.Edit("selectAll")))).apply {
+            composeOverride = separator()
+        }
+        withKeyboard(listOf(listOf(base))) { keyboard, actions ->
+            assertFalse(keys(keyboard).single().strokeStartEnabled)
+            keyboard.onCompositionStateChanged(true)
+            layout(keyboard)
+            repeat(2) {
+                val bound = keys(keyboard).single()
+                assertTrue(bound.strokeStartEnabled)
+                assertFalse(bound.letterTapHandoverEnabled)
+                actions.clear()
+                gesture(keyboard, bound, 70)
+                settle()
+                assertEquals(listOf(KeyAction.StrokeFilter(
+                    StrokeActionTarget(contextId, StrokeOperation.VERTICAL))), actions)
+                actions.clear()
+                gesture(keyboard, keys(keyboard).single(), 0, move = false)
+                settle()
+                assertSeparatorTap(actions)
+                keyboard.refreshStyle()
+                layout(keyboard)
+            }
+            keyboard.onCompositionStateChanged(false)
+            layout(keyboard)
+            assertFalse(keys(keyboard).single().strokeStartEnabled)
+            keyboard.refreshStyle()
+            layout(keyboard)
+            assertFalse(keys(keyboard).single().strokeStartEnabled)
+        }
+    }
+
+    @Test fun disabledOrUnavailableSeparatorStrokesKeepOrdinarySeparatorTaps() {
+        withKeyboard(listOf(listOf(separator()))) { keyboard, actions ->
+            for ((enabled, available) in listOf(false to true, true to false)) {
+                AppPrefs.getInstance().keyboard.strokeGestureEnabled.setValue(enabled)
+                keyboard.updateStrokeFilter(StrokeFilterState(available = available, context = contextId), available)
+                actions.clear()
+                gesture(keyboard, key(keyboard, "分词"), 70)
+                settle()
+                assertTrue(actions.none { it is KeyAction.StrokeFilter })
+                actions.clear()
+                gesture(keyboard, key(keyboard, "分词"), 0, move = false)
+                settle()
+                assertSeparatorTap(actions)
+            }
+        }
+    }
+
+    @Test fun cancelledSeparatorStreamsSwallowResidualUpAndNextTapStillSeparates() {
+        withKeyboard(listOf(listOf(separator()))) { keyboard, actions ->
+            for (capture in listOf(false, true)) {
+                actions.clear()
+                val touch = TouchStream(keyboard, key(keyboard, "分词"))
+                touch.send(MotionEvent.ACTION_DOWN)
+                if (capture) touch.send(MotionEvent.ACTION_MOVE, 70, 20)
+                touch.send(MotionEvent.ACTION_CANCEL, if (capture) 70 else 0, 25)
+                touch.send(MotionEvent.ACTION_UP, if (capture) 90 else 0, 40)
+                settle()
+                assertTrue(actions.isEmpty())
+                assertTrue(keys(keyboard).none { it.isPressed })
+                gesture(keyboard, key(keyboard, "分词"), 0, move = false)
+                settle()
+                assertSeparatorTap(actions)
             }
         }
     }
