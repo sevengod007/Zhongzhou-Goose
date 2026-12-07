@@ -24,8 +24,9 @@ android {
     namespace = packageBase
 
     defaultConfig {
-        applicationId = "io.github.sandyyur.zhongzhougoose"
+        applicationId = "io.github.sevengod007.zhongzhougoose.stroketest"
         buildConfigField("boolean", "INPUT_DIAGNOSTICS", inputDiagnostics.toString())
+        buildConfigField("boolean", "STROKE_TEST_BUILD", "true")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "@string/direct_rime_app_name"
         resValue("string", "ime_settings_activity", imeSettingsActivity)
@@ -58,13 +59,13 @@ android {
         release {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round")
-            resValue("string", "app_name", "中州鹅")
+            resValue("string", "app_name", "中州鹅·笔画测试")
             proguardFile("proguard-rules.pro")
         }
         debug {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher_debug")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round_debug")
-            resValue("string", "app_name", "中州鹅")
+            resValue("string", "app_name", "中州鹅·笔画测试")
         }
     }
 
@@ -163,6 +164,13 @@ run {
         into("usr/share/rime-data") {
             from(rootProject.file("native/rime-data"))
             from(rootProject.file("native/rime-prelude")) { include("key_bindings.yaml", "punctuation.yaml", "symbols.yaml") }
+        }
+        into("bundled/stroke-licenses") {
+            from(rootProject.file("tools/stroke-data")) { include("NOTICE.md", "manifest.json") }
+            from(rootProject.file("tools/stroke-data/sources")) {
+                include("LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv")
+            }
+            from(rootProject.file("LICENSE")) { rename { "COPYING.project" } }
         }
         into("usr/share/opencc") { from(rootProject.file("native/rime-sdk/opencc/data")) }
         from(rootProject.file("native/rime-sdk/sdk-manifest.json")) {

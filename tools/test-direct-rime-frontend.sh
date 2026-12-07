@@ -14,6 +14,7 @@ frontend_test_classes=(
   org.fcitx.fcitx5.android.input.candidates.CandidateRenderingTest
   org.fcitx.fcitx5.android.input.candidates.CandidateIndexBadgeTest
   org.fcitx.fcitx5.android.input.candidates.CandidateOverflowTest
+  org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBarTouchTest
 )
 printf -v frontend_test_filter '%s,' "${frontend_test_classes[@]}"
 frontend_test_filter=${frontend_test_filter%,}
@@ -36,7 +37,7 @@ fi
 report_dir=app/build/reports/androidTests/frontend-diagnostics
 mkdir -p "$report_dir"
 adb logcat -d -v threadtime > "$report_dir/logcat.txt" 2>&1
-debug_package=io.github.sandyyur.zhongzhougoose.debug
+debug_package=io.github.sevengod007.zhongzhougoose.stroketest.debug
 adb shell run-as "$debug_package" cat files/direct-rime-replay.json > "$report_dir/replay.json" 2>/dev/null || true
 adb shell run-as "$debug_package" cat files/direct-rime-rebind.json > "$report_dir/rebind.json" 2>/dev/null || true
 for name in settings rime-settings themes keyboard-settings layout-editor keyboard commit failure; do
