@@ -79,7 +79,10 @@ class StrokeFilterBar(
                 } else {
                     LayoutParams(0, dp(36), 1f)
                 }
-                vertical -> LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+                // In a vertical auxiliary ScrollView, keep a natural minimum for every
+                // category. Weight still fills a roomy viewport with five equal slots;
+                // WRAP_CONTENT prevents an UNSPECIFIED short viewport collapsing the rows.
+                vertical -> LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, 1f)
                 else -> LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
             }
             addView(button(operation), params)

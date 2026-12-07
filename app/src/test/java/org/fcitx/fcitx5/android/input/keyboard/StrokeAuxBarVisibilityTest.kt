@@ -129,26 +129,45 @@ class StrokeAuxBarVisibilityTest {
             actions.map { (it as KeyAction.FcitxKeyAction).act })
     }
 
-    private fun assertFiveStrokeItems(keyboard: BaseKeyboard, enabled: Boolean) {
+    private fun assertFiveStrokeItems(keyboard: BaseKeyboard, layout: Layout, enabled: Boolean) {
         assertTrue("${keyboard.auxBarPosition()}: real preedit must keep stroke items", keyboard.showsStrokeControls)
         val controls = requireNotNull(bar(keyboard))
         assertEquals(View.VISIBLE, controls.visibility)
         assertEquals(View.GONE, recycler(keyboard).visibility)
         assertEquals(View.GONE, pinnedRecycler(keyboard).visibility)
-        customContainer(keyboard)?.let { assertEquals(View.GONE, it.visibility) }
-        assertNoLastKey(keyboard)
+        customContainer(keyboard)?.let {
+            assertEquals(View.GONE, it.visibility)
+            assertEquals("hidden fallback keys must release their registrations", 0, it.childCount)
+        }
         val root = ReflectionHelpers.getField<ViewGroup>(keyboard, "auxBarInnerContainer")
         val visible = visibleViews(root)
         assertTrue(visible.contains(controls))
-        val clickable = visible.filter { it.isClickable }
+        val strokeItems = visibleViews(controls).filter { it.isClickable }
         val descriptions = listOf(R.string.stroke_filter_horizontal, R.string.stroke_filter_vertical,
             R.string.stroke_filter_left_falling, R.string.stroke_filter_dot, R.string.stroke_filter_turn)
             .map { keyboard.context.getString(it) }
-        assertEquals("only the five stroke actions, never undo/clear/pinLastKey", descriptions,
-            clickable.map { it.contentDescription?.toString() })
-        clickable.forEach { assertEquals(enabled, it.isEnabled) }
-        assertEquals("no old first-stroke or sequence/status heading", 5,
-            visible.filterIsInstance<TextView>().count { it.text.isNotEmpty() })
+        assertEquals("the filter itself has five categories, never undo/clear or a heading", descriptions,
+            strokeItems.map { it.contentDescription?.toString() })
+        strokeItems.forEach { assertEquals(enabled, it.isEnabled); assertNull(it.background) }
+        assertNull(controls.background)
+        val labels = visibleViews(controls).filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
+        assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), labels.map { it.text.toString() })
+        val vertical = layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right
+        val last = layout.keys.take(layout.rows.size).lastOrNull()?.takeIf { vertical && layout.config.pinLastKey }
+        val fixedKey = if (last != null) {
+            val holder = requireNotNull(lastKeyHolder(keyboard))
+            assertEquals(View.VISIBLE, holder.visibility)
+            val key = visibleViews(holder).filterIsInstance<KeyView>().single()
+            assertEquals((last.appearance as KeyDef.Appearance.Text).displayText,
+                (key.def as KeyDef.Appearance.Text).displayText)
+            assertTrue("the shortcut must not inherit stroke availability", key.isEnabled)
+            key
+        } else {
+            assertNoLastKey(keyboard)
+            null
+        }
+        assertEquals("only the five stroke actions plus the explicitly configured vertical bottom key",
+            (strokeItems + listOfNotNull(fixedKey)).toSet(), visible.filter { it.isClickable }.toSet())
     }
 
     private fun assertPinyinTabs(keyboard: BaseKeyboard, layout: Layout) {
@@ -180,15 +199,15 @@ class StrokeAuxBarVisibilityTest {
                 val state = StrokeFilterState()
                 assertEquals(state, keyboard.strokeFilterState)
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = false)
+                assertFiveStrokeItems(keyboard, layout, enabled = false)
                 keyboard.updateStrokeFilter(state, hasPreedit = false)
                 assertFallback(keyboard, layout)
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = false)
+                assertFiveStrokeItems(keyboard, layout, enabled = false)
                 keyboard.refreshStyle() // Exercises reloadLayout while the preedit is still present.
-                assertFiveStrokeItems(keyboard, enabled = false)
+                assertFiveStrokeItems(keyboard, layout, enabled = false)
                 keyboard.updateStrokeFilter(state.copy(available = true), hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateStrokeFilter(state.copy(available = true), hasPreedit = false)
                 assertFallback(keyboard, layout)
                 assertTrue(layout.config.pinLastKey)
@@ -202,7 +221,7 @@ class StrokeAuxBarVisibilityTest {
                 val residual = StrokeFilterState(sequence = "h", available = true)
                 keyboard.onCompositionStateChanged(true)
                 keyboard.updateStrokeFilter(residual, hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 // Candidates may keep BaseKeyboard.composing true after both preedits are empty.
                 keyboard.updateStrokeFilter(residual, hasPreedit = false)
                 assertTrue(ReflectionHelpers.getField<Boolean>(keyboard, "composing"))
@@ -217,15 +236,15 @@ class StrokeAuxBarVisibilityTest {
 
     @Test fun zeroMatchAndEmptyTabsDoNotHideFiveItemsWhileRealPreeditRemains() {
         for (position in positions) for (mode in CandidateFilterMode.entries) {
-            withKeyboard(position, mode) { keyboard, _ ->
+            withKeyboard(position, mode) { keyboard, layout ->
                 keyboard.onCompositionStateChanged(true)
                 keyboard.updateStrokeFilter(StrokeFilterState(sequence = "zz", available = false), hasPreedit = true)
                 keyboard.updateAuxBarActions(emptyList())
-                assertFiveStrokeItems(keyboard, enabled = false)
+                assertFiveStrokeItems(keyboard, layout, enabled = false)
                 // Neither the broad composition flag nor an empty tab list is the preedit gate.
                 keyboard.onCompositionStateChanged(false)
                 keyboard.refreshStyle()
-                assertFiveStrokeItems(keyboard, enabled = false)
+                assertFiveStrokeItems(keyboard, layout, enabled = false)
             }
         }
     }
@@ -240,7 +259,7 @@ class StrokeAuxBarVisibilityTest {
                 // A layout switch leaves lastAuxBarActions populated with real pinyin tabs.
                 layout.config = layout.config.copy(filterMode = CandidateFilterMode.STROKE)
                 keyboard.refreshStyle()
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateStrokeFilter(state, hasPreedit = false)
                 assertFallback(keyboard, layout)
                 keyboard.updateAuxBarActions(tabs) // A late old-tab callback cannot defeat the gate.
@@ -249,9 +268,9 @@ class StrokeAuxBarVisibilityTest {
                 keyboard.refreshStyle()
                 assertFallback(keyboard, layout)
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateAuxBarActions(tabs)
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateStrokeFilter(state, hasPreedit = false)
                 assertFallback(keyboard, layout)
             }
@@ -272,21 +291,95 @@ class StrokeAuxBarVisibilityTest {
                 assertPinyinTabs(keyboard, layout)
                 val gesture = state.copy(sequence = "h")
                 keyboard.updateStrokeFilter(gesture, hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.refreshStyle()
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
                 assertPinyinTabs(keyboard, layout)
                 // Ending a gesture restores fallback keys once the host clears syllables.
                 keyboard.updateStrokeFilter(gesture, hasPreedit = true)
                 keyboard.updateAuxBarActions(emptyList())
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateStrokeFilter(gesture, hasPreedit = false)
                 assertFallback(keyboard, layout)
                 keyboard.updateStrokeFilter(gesture, hasPreedit = true)
-                assertFiveStrokeItems(keyboard, enabled = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
                 assertFallback(keyboard, layout)
+            }
+        }
+    }
+
+    @Test fun strokePinLastKeyCanBeDisabledAndReenabledWithoutLeavingAStaleHolder() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            withKeyboard(position) { keyboard, layout ->
+                val state = StrokeFilterState(available = true)
+                keyboard.updateStrokeFilter(state, hasPreedit = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                val original = requireNotNull(lastKeyHolder(keyboard)).getChildAt(0)
+                layout.config = layout.config.copy(pinLastKey = false)
+                keyboard.updateAuxBarActions(tabs)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                keyboard.refreshStyle()
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                layout.config = layout.config.copy(pinLastKey = true)
+                keyboard.updateAuxBarActions(emptyList())
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                assertNotSame(original, requireNotNull(lastKeyHolder(keyboard)).getChildAt(0))
+                keyboard.updateStrokeFilter(state, hasPreedit = false)
+                assertFallback(keyboard, layout)
+                keyboard.updateStrokeFilter(state, hasPreedit = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+            }
+        }
+    }
+
+    @Test fun noCustomKeysNeverInventsAPinnedShortcutAndNewKeysReplaceTheOldOne() {
+        positions.forEach { position ->
+            withKeyboard(position) { keyboard, layout ->
+                val state = StrokeFilterState(available = true)
+                layout.keys = emptyList()
+                keyboard.refreshStyle()
+                keyboard.updateStrokeFilter(state, hasPreedit = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                keyboard.refreshStyle()
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                layout.keys = listOf(AlphabetKey("z", "!"))
+                keyboard.updateAuxBarActions(emptyList())
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                layout.keys = emptyList()
+                keyboard.updateAuxBarActions(tabs)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                keyboard.updateStrokeFilter(state, hasPreedit = false)
+                assertFallback(keyboard, layout)
+            }
+        }
+    }
+
+    @Test fun pinyinAndStrokeReuseTheSamePinnedShortcutAndItsOriginalAction() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            withKeyboard(position, CandidateFilterMode.PINYIN) { keyboard, layout ->
+                val state = StrokeFilterState(available = true)
+                val actions = mutableListOf<KeyAction>()
+                keyboard.keyActionListener = KeyActionListener { action, _ -> actions += action }
+                keyboard.updateStrokeFilter(state, hasPreedit = true)
+                keyboard.updateAuxBarActions(tabs)
+                assertPinyinTabs(keyboard, layout)
+                val original = requireNotNull(lastKeyHolder(keyboard)).getChildAt(0)
+                val shortcut = original.tag as KeyView
+                keyboard.updateStrokeFilter(state.copy(sequence = "h", available = false), hasPreedit = true)
+                assertFiveStrokeItems(keyboard, layout, enabled = false)
+                assertSame(original, requireNotNull(lastKeyHolder(keyboard)).getChildAt(0))
+                assertTrue(shortcut.performClick())
+                assertEquals(listOf(layout.keys.last().character),
+                    actions.map { (it as KeyAction.FcitxKeyAction).act })
+                keyboard.updateStrokeFilter(state, hasPreedit = true)
+                assertPinyinTabs(keyboard, layout)
+                assertSame(original, requireNotNull(lastKeyHolder(keyboard)).getChildAt(0))
+                layout.config = layout.config.copy(filterMode = CandidateFilterMode.STROKE)
+                keyboard.updateAuxBarActions(tabs)
+                assertFiveStrokeItems(keyboard, layout, enabled = true)
+                assertSame(original, requireNotNull(lastKeyHolder(keyboard)).getChildAt(0))
             }
         }
     }

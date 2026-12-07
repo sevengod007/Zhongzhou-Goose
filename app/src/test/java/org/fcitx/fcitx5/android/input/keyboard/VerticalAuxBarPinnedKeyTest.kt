@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.recyclerview.widget.RecyclerView
@@ -15,9 +16,12 @@ import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.core.InputMethodSubMode
+import org.fcitx.fcitx5.android.core.StrokeFilterState
+import org.fcitx.fcitx5.android.core.StrokeOperation
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
+import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,6 +31,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import splitties.dimensions.dp
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
@@ -34,6 +39,7 @@ class VerticalAuxBarPinnedKeyTest {
     private fun withKeyboard(
         position: AuxBarPosition = AuxBarPosition.Left,
         keys: () -> List<KeyDef>,
+        config: () -> AuxBarConfig = { AuxBarConfig(position, 15f, 6.5f, true) },
         block: (BaseKeyboard) -> Unit
     ) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
@@ -49,7 +55,7 @@ class VerticalAuxBarPinnedKeyTest {
             val mainKey = AlphabetKey("q", "!")
             val rows = List(4) { listOf(mainKey) }
             val keyboard = object : BaseKeyboard(activity.get(), ThemePreset.PixelLight,
-                { rows }, { AuxBarConfig(position, 15f, 6.5f, true) }, keys) {
+                { rows }, config, keys) {
                 override fun currentLayoutSignature() = "vertical-aux-pinned-regression"
             }
             activity.get().setContentView(keyboard)
@@ -84,6 +90,150 @@ class VerticalAuxBarPinnedKeyTest {
 
     private fun recycler(keyboard: BaseKeyboard): RecyclerView =
         ReflectionHelpers.getField(keyboard, "auxBarScrollableRv")
+
+    private fun strokeScroll(keyboard: BaseKeyboard): ScrollView =
+        ReflectionHelpers.getField(keyboard, "strokeBarScroll")
+
+    private fun strokeButtons(keyboard: BaseKeyboard): List<AutoScaleTextView> {
+        val bar = ReflectionHelpers.getField<StrokeFilterBar>(keyboard, "strokeBar")
+        assertEquals("the filter has five categories, not headings/undo/clear commands", 5, bar.childCount)
+        assertNull(bar.background)
+        return (0 until bar.childCount).map { bar.getChildAt(it) as AutoScaleTextView }
+    }
+
+    private fun showStrokes(keyboard: BaseKeyboard, height: Int) {
+        layout(keyboard, height)
+        keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = true)
+        repeat(3) { layout(keyboard, height) }
+    }
+
+    private fun assertStrokeItemsReachableAbovePinnedKey(keyboard: BaseKeyboard) {
+        val scroll = strokeScroll(keyboard)
+        val fixed = holder(keyboard)
+        val bar = scroll.getChildAt(0)
+        assertEquals(View.VISIBLE, scroll.visibility)
+        assertEquals(View.VISIBLE, fixed.visibility)
+        assertEquals(0, scroll.top)
+        assertEquals("the stroke viewport must stop before the existing bottom key", fixed.top, scroll.bottom)
+        assertEquals(keyboard.height, fixed.bottom)
+        assertTrue(scroll.height > 0)
+        assertTrue(fixed.height > 0)
+        val items = strokeButtons(keyboard)
+        assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), items.map { it.text.toString() })
+        items.forEach { item ->
+            assertTrue(item.isEnabled)
+            assertTrue(item.width > 0 && item.height > 0)
+            assertNull(item.background)
+            scroll.scrollTo(0, item.top)
+            val rect = Rect(0, 0, item.width, item.height)
+            keyboard.offsetDescendantRectToMyCoords(item, rect)
+            assertTrue("each category must intersect the viewport after scrolling", rect.bottom > scroll.top && rect.top < scroll.bottom)
+            assertTrue("each category must be scrollable fully above the fixed key", rect.bottom <= fixed.top)
+        }
+        scroll.scrollTo(0, 0)
+    }
+
+    @Test fun fourRowStrokeBarKeepsTheConfiguredBottomKeyAndAllFiveCategoriesReachable() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            val custom = listOf("w", "x", "y", "z").map { AlphabetKey(it, "!") }
+            withKeyboard(position, { custom }, {
+                AuxBarConfig(position, 15f, pinLastKey = true, filterMode = CandidateFilterMode.STROKE)
+            }) { keyboard ->
+                val actions = mutableListOf<KeyAction>()
+                keyboard.keyActionListener = KeyActionListener { action, _ -> actions += action }
+                for (height in listOf(keyboard.dp(320), keyboard.dp(120), keyboard.dp(440))) {
+                    showStrokes(keyboard, height)
+                    assertEquals(height / 4, holder(keyboard).height)
+                    assertStrokeItemsReachableAbovePinnedKey(keyboard)
+                    val fifth = strokeButtons(keyboard).last()
+                    val scroll = strokeScroll(keyboard)
+                    scroll.scrollTo(0, fifth.bottom)
+                    val hit = Rect(0, 0, fifth.width, fifth.height)
+                    keyboard.offsetDescendantRectToMyCoords(fifth, hit)
+                    actions.clear()
+                    val time = SystemClock.uptimeMillis()
+                    for ((action, after) in listOf(MotionEvent.ACTION_DOWN to 0L, MotionEvent.ACTION_UP to 30L)) {
+                        val event = MotionEvent.obtain(time, time + after, action, hit.exactCenterX(), hit.exactCenterY(), 0)
+                        try { assertTrue(keyboard.dispatchTouchEvent(event)) } finally { event.recycle() }
+                    }
+                    assertEquals(listOf(StrokeOperation.TURN),
+                        actions.map { (it as KeyAction.StrokeFilter).target.operation })
+                    actions.clear()
+                    val shortcut = holder(keyboard).getChildAt(0).tag as KeyView
+                    assertTrue(shortcut.performClick())
+                    assertEquals(listOf("z"), actions.map { (it as KeyAction.FcitxKeyAction).act })
+                }
+            }
+        }
+    }
+
+    @Test fun oversizedFixedKeyStillLeavesAnIndependentScrollableStrokeViewport() {
+        val custom = listOf(AlphabetKey("x", "!"), AlphabetKey("y", "!").apply { rowHeightPercent = 90f })
+        withKeyboard(keys = { custom }, config = {
+            AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true, filterMode = CandidateFilterMode.STROKE)
+        }) { keyboard ->
+            val height = keyboard.dp(120)
+            showStrokes(keyboard, height)
+            assertEquals(height / 2, holder(keyboard).height)
+            assertStrokeItemsReachableAbovePinnedKey(keyboard)
+            assertTrue(strokeScroll(keyboard).canScrollVertically(1))
+            keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
+            repeat(3) { layout(keyboard, height) }
+            assertEquals(View.GONE, holder(keyboard).visibility)
+            assertEquals(View.GONE, strokeScroll(keyboard).visibility)
+        }
+    }
+
+    @Test fun updatingStrokeSequenceDoesNotReplaceAPressedFixedKey() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
+            val custom = List(4) { AlphabetKey("x", "!") }
+            withKeyboard(position, { custom }, {
+                AuxBarConfig(position, 15f, pinLastKey = true, filterMode = CandidateFilterMode.STROKE)
+            }) { keyboard ->
+                val height = keyboard.dp(320)
+                showStrokes(keyboard, height)
+                val actions = mutableListOf<KeyAction>()
+                keyboard.keyActionListener = KeyActionListener { action, _ -> actions += action }
+                val original = holder(keyboard).getChildAt(0)
+                val key = original.tag as KeyView
+                val hit = Rect(0, 0, key.width, key.height)
+                keyboard.offsetDescendantRectToMyCoords(key, hit)
+                val time = SystemClock.uptimeMillis()
+                fun send(action: Int, after: Long) {
+                    val event = MotionEvent.obtain(time, time + after, action, hit.exactCenterX(), hit.exactCenterY(), 0)
+                    try { assertTrue(keyboard.dispatchTouchEvent(event)) } finally { event.recycle() }
+                }
+                send(MotionEvent.ACTION_DOWN, 0)
+                assertTrue(key.isPressed)
+                keyboard.updateStrokeFilter(StrokeFilterState("hs", available = true), hasPreedit = true)
+                assertSame(original, holder(keyboard).getChildAt(0))
+                assertTrue(key.isPressed)
+                send(MotionEvent.ACTION_UP, 30)
+                assertEquals(listOf("x"), actions.map { (it as KeyAction.FcitxKeyAction).act })
+            }
+        }
+    }
+
+    @Test fun strokeFixedKeyRetainsComposeOverrideAndReleasesRegistrationsOnIdle() {
+        val custom = AlphabetKey("x", "!").apply { composeOverride = SymbolKey("?") }
+        withKeyboard(keys = { listOf(custom) }, config = {
+            AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true, filterMode = CandidateFilterMode.STROKE)
+        }) { keyboard ->
+            showStrokes(keyboard, keyboard.dp(320))
+            keyboard.onCompositionStateChanged(true)
+            val composed = holder(keyboard).getChildAt(0).tag as KeyView
+            assertEquals("?", (composed.def as KeyDef.Appearance.Text).displayText)
+            val actions = mutableListOf<KeyAction>()
+            keyboard.keyActionListener = KeyActionListener { action, _ -> actions += action }
+            assertTrue(composed.performClick())
+            // SymbolKey's caption is presentation only; its original tap sends period.
+            assertEquals(listOf("."), actions.map { (it as KeyAction.FcitxKeyAction).act })
+            keyboard.onCompositionStateChanged(false)
+            keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
+            assertEquals(View.GONE, holder(keyboard).visibility)
+            assertTrue(ReflectionHelpers.getField<List<*>>(keyboard, "composeAwareKeys").isEmpty())
+        }
+    }
 
     @Test fun pinnedKeyKeepsTheNormalHeightButCannotConsumeTheSyllableArea() {
         for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {

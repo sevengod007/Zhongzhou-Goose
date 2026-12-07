@@ -31,6 +31,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupWindow
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.CallSuper
 import androidx.tracing.trace
@@ -303,6 +304,7 @@ abstract class BaseKeyboard(
     val candidateFilterSource: CandidateFilterSource get() = candidateFilterSourceProvider()
     val candidateFilterMode: CandidateFilterMode get() = candidateFilterSource.mode
     private var strokeBar: StrokeFilterBar? = null
+    private var strokeBarScroll: ScrollView? = null
     private var auxBarPinnedRv: RecyclerView? = null
     private var lastAuxBarActions: List<AuxBarAction> = emptyList()
     var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
@@ -551,8 +553,8 @@ abstract class BaseKeyboard(
     private val auxBarScrollableItemViews = mutableListOf<View>()
     // 与 [auxBarScrollableItemViews] 一一对应的自定义行高（KeyDef.rowHeightPercent）。
     private val auxBarScrollableItemRowHeights = mutableListOf<Float?>()
-    // 有编码（显示音节 tabs）时，固定在 tabs 下方的“最后一个自定义按键”承载容器；
-    // 高度取该键在无编码时的原始高度。
+    // 有编码（音节 tabs 或笔画筛选）时，固定在筛选区域下方的“最后一个自定义按键”
+    // 承载容器；高度取该键在无编码时的原始高度。
     private var auxBarLastKeyHolder: LinearLayout? = null
     private var auxBarLastKeyDef: KeyDef? = null
     // 全部可见自定义按键的 rowHeightPercent，用于换算最后一个键的原始高度。
@@ -801,6 +803,7 @@ abstract class BaseKeyboard(
         removeAllViews()
         auxBarInnerContainer = null
         strokeBar = null
+        strokeBarScroll = null
         auxBarPinnedRv = null
         auxBarScrollableAdapter = null
         auxBarPinnedAdapter = null
@@ -1061,11 +1064,32 @@ abstract class BaseKeyboard(
             val strokeControls = StrokeFilterBar(context, theme, isVertical, keyTextSize = keyTextSize) { target ->
                 onAction(KeyAction.StrokeFilter(target))
             }.apply { visibility = View.GONE }
-            auxBarInnerLayout.add(strokeControls, lParams(matchParent, 0) {
-                topOfParent()
-                if (isVertical) above(auxBarLastKeyHolder!!) else bottomOfParent()
-                centerHorizontally()
-            })
+            if (isVertical) {
+                // Reserve the existing bottom key holder outside the scrollable five-item area.
+                // Natural row heights let a short/four-row keyboard scroll instead of clipping
+                // the fifth category or allowing the filter to cover the pinned key.
+                val strokeScroll = ScrollView(context).apply {
+                    isFillViewport = true
+                    isNestedScrollingEnabled = true
+                    isVerticalScrollBarEnabled = false
+                    overScrollMode = OVER_SCROLL_NEVER
+                    background = null
+                    visibility = View.GONE
+                    addView(strokeControls, FrameLayout.LayoutParams(matchParent, wrapContent))
+                }
+                auxBarInnerLayout.add(strokeScroll, lParams(matchParent, 0) {
+                    topOfParent()
+                    above(auxBarLastKeyHolder!!)
+                    centerHorizontally()
+                })
+                strokeBarScroll = strokeScroll
+            } else {
+                auxBarInnerLayout.add(strokeControls, lParams(matchParent, 0) {
+                    topOfParent()
+                    bottomOfParent()
+                    centerHorizontally()
+                })
+            }
             strokeBar = strokeControls
             auxBarPinnedRv = pinnedRv
             auxBarInnerContainer = auxBarInnerLayout
@@ -1138,15 +1162,29 @@ abstract class BaseKeyboard(
         val controls = strokeBar
         if (showsStrokeControls && controls != null) {
             auxBarScrollableRv?.apply { stopScroll(); visibility = View.GONE }
-            auxBarScrollableContainer?.visibility = View.GONE
+            auxBarScrollableContainer?.let { container ->
+                clearAuxBarKeyViews(container)
+                container.visibility = View.GONE
+            }
+            auxBarScrollableItemViews.clear()
+            auxBarScrollableItemRowHeights.clear()
+            auxBarScrollableAdapter?.updateActions(emptyList())
+            auxBarPinnedAdapter?.updateActions(emptyList())
             auxBarPinnedRv?.visibility = View.GONE
-            // The active stroke filter contains exactly five plain items, no extra commands.
-            showAuxBarLastKey(emptyList())
+            val isVertical = cfg.position == AuxBarPosition.Left || cfg.position == AuxBarPosition.Right
+            // Same configured bottom key, height and bindings as pinyin; it is not a sixth
+            // stroke command and is never installed in horizontal/AbovePreedit/expanded bars.
+            showAuxBarLastKey(if (isVertical && cfg.pinLastKey) customKeys else emptyList())
+            strokeBarScroll?.apply {
+                if (visibility != View.VISIBLE) scrollTo(0, 0)
+                visibility = View.VISIBLE
+            }
             controls.visibility = View.VISIBLE
             controls.bind(strokeFilterState)
             return
         }
         controls?.visibility = View.GONE
+        strokeBarScroll?.apply { visibility = View.GONE; scrollTo(0, 0) }
         auxBarPinnedRv?.visibility = View.VISIBLE
         auxBarScrollableRv?.visibility = View.VISIBLE
         val hasTabs = scrollable.isNotEmpty() || pinned.isNotEmpty()
@@ -2991,8 +3029,9 @@ abstract class BaseKeyboard(
             when (it) {
                 is KeyDef.Behavior.Press -> {
                     val action = it.action
-                    view.strokeStartEnabled = action.isSingleVirtualLetterTap()
-                    view.letterTapHandoverEnabled = !vivoKeypressWorkaround && view.strokeStartEnabled
+                    view.strokeStartEnabled = action.canStartStrokeGesture()
+                    // Letter handover remains letter-only; nine-key digit strokes are independent.
+                    view.letterTapHandoverEnabled = !vivoKeypressWorkaround && action.isSingleVirtualLetterTap()
                     if (action !is StickyModifierAction) {
                         view.setOnClickListener { _ ->
                             onStickyConsumableAction(action)
