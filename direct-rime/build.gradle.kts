@@ -7,7 +7,7 @@ android {
     compileSdk = 36
     ndkVersion = providers.gradleProperty("ndkVersion").getOrElse("28.0.13004108")
     defaultConfig {
-        applicationId = "io.github.sandyyur.zhongzhougoose.lab"
+        applicationId = "io.github.sevengod007.zhongzhougoose.stroketest.lab"
         minSdk = 23
         targetSdk = 36
         versionCode = 1
@@ -36,7 +36,14 @@ android {
 val prepareRimeAssets = tasks.register<Sync>("prepareRimeAssets") {
     dependsOn(rootProject.tasks.named("prepareRimeSdk"))
     into(layout.buildDirectory.dir("rime-assets/shared"))
-    from(rootProject.file("native/rime-data")) { include("default.yaml") }
+    from(rootProject.file("native/rime-data")) { include("default.yaml", "stroke-filter.tsv") }
+    into("stroke-licenses") {
+        from(rootProject.file("tools/stroke-data")) { include("NOTICE.md", "manifest.json") }
+        from(rootProject.file("tools/stroke-data/sources")) {
+            include("LICENSE.rime-stroke", "COPYING.GPL-3.0", "stroke-order.tsv")
+        }
+        from(rootProject.file("LICENSE")) { rename { "COPYING.project" } }
+    }
     from(rootProject.file("native/rime-prelude")) {
         include("key_bindings.yaml", "punctuation.yaml", "symbols.yaml")
     }

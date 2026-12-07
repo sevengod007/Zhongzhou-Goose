@@ -16,6 +16,8 @@ import kotlinx.serialization.json.longOrNull
 import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.fcitx.fcitx5.android.BuildConfig
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.Const
 import java.io.IOException
 import java.net.InetAddress
@@ -40,6 +42,9 @@ object UpdateRepository {
     }
 
     suspend fun fetchLatestRelease(context: Context, forceRefresh: Boolean = false): ReleaseInfo {
+        if (BuildConfig.STROKE_TEST_BUILD) {
+            throw IOException(context.getString(R.string.stroke_test_update_disabled))
+        }
         if (!forceRefresh) {
             val cached = cachedReleaseInfo
             val age = System.currentTimeMillis() - cachedReleaseAt

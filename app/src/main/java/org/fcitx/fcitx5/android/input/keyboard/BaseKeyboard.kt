@@ -110,7 +110,10 @@ abstract class BaseKeyboard(
     protected var theme: Theme,
     private val layoutProvider: (LayoutVariant) -> List<List<KeyDef>>,
     private val auxBarConfigProvider: () -> AuxBarConfig? = { null },
-    private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() }
+    private val auxBarKeysProvider: () -> List<KeyDef> = { emptyList() },
+    private val candidateFilterSourceProvider: () -> CandidateFilterSource = {
+        CandidateFilterSource(mode = auxBarConfigProvider()?.filterMode ?: CandidateFilterMode.PINYIN)
+    }
 ) : ConstraintLayout(context) {
     private val previewMacroInput = MacroInputController { Timber.w(it, "Macro key cleanup failed") }
     private var observedStickyModifierController: StickyModifierController? = null
@@ -124,6 +127,31 @@ abstract class BaseKeyboard(
      */
     private val stickyModifierViews = WeakHashMap<KeyView, Unit>()
     private var dispatchingMacroKeyAction = false
+    private var strokeGestureInput: StrokeGestureInput? = null
+    protected open val supportsStrokeGesture: Boolean get() = false
+
+    private fun strokeInput(): StrokeGestureInput = strokeGestureInput ?: StrokeGestureInput(
+        this, theme, { strokeFilterState }, { candidateFilterSource },
+        { supportsStrokeGesture && keyActionListener != null &&
+            prefs.keyboard.strokeGestureEnabled.getValue() &&
+            getService()?.stickyModifiers?.hasActiveModifiers != true },
+        { x, y -> findTargetChild(x, y) as? KeyView },
+        {
+            if (::keyRows.isInitialized) keyRows.forEach { row ->
+                row.children.filterIsInstance<KeyView>().forEach { it.cancelGestures() }
+            }
+            releaseAllTouchTargets()
+            dismissAllPopups()
+        },
+        { onAction(KeyAction.StrokeFilter(it)) }
+    ).also { strokeGestureInput = it }
+
+    private fun cancelStrokeGesture() { strokeGestureInput?.cancel() }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        strokeGestureInput?.draw(canvas)
+    }
     private val statisticsKeys = WeakHashMap<KeyView, Unit>()
     private var statisticsLayout: org.fcitx.fcitx5.android.data.stats.StatsLayout? = null
     private var statisticsCapturePosted = false
@@ -142,6 +170,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onDetachedFromWindow() {
+        cancelStrokeGesture()
         observedStickyModifierController?.removeListener(stickyModifierChangeListener)
         observedStickyModifierController = null
         previewMacroInput.cancelAll()
@@ -174,6 +203,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        if (changed) cancelStrokeGesture()
         super.onLayout(changed, left, top, right, bottom)
         captureStatisticsLayout()
     }
@@ -269,6 +299,28 @@ abstract class BaseKeyboard(
         get() = auxBarKeysProvider()
     var keyActionListener: KeyActionListener? = null
     var auxBarListener: ((List<AuxBarAction>, List<AuxBarAction>) -> Unit)? = null
+    var candidateFilterSourceListener: (() -> Unit)? = null
+    val candidateFilterSource: CandidateFilterSource get() = candidateFilterSourceProvider()
+    val candidateFilterMode: CandidateFilterMode get() = candidateFilterSource.mode
+    private var strokeBar: StrokeFilterBar? = null
+    private var auxBarPinnedRv: RecyclerView? = null
+    private var lastAuxBarActions: List<AuxBarAction> = emptyList()
+    var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
+        private set
+    val showsStrokeControls: Boolean
+        get() = candidateFilterMode == CandidateFilterMode.STROKE || strokeFilterState.sequence.isNotEmpty()
+
+    fun updateStrokeFilter(state: org.fcitx.fcitx5.android.core.StrokeFilterState) {
+        if (strokeFilterState == state) return
+        if (strokeFilterState.context.inputSession != state.context.inputSession) {
+            cancelStrokeGesture()
+        } else if (strokeFilterState.context != state.context || !state.available) {
+            // A long-press action may change the composition while the key still owns UP.
+            strokeGestureInput?.invalidateContext()
+        }
+        strokeFilterState = state
+        updateAuxBarActions(lastAuxBarActions)
+    }
 
     private val prefs = AppPrefs.getInstance()
     private val splitKeyboardManager = SplitKeyboardStateManager.getInstance()
@@ -726,6 +778,7 @@ abstract class BaseKeyboard(
     }
 
     protected open fun reloadLayout() {
+        cancelStrokeGesture()
         dismissBackspaceClearPopup()
         val startedAt = SystemClock.elapsedRealtime()
         // Detach ripple-occluder listeners from views of the outgoing tree before it is
@@ -742,6 +795,8 @@ abstract class BaseKeyboard(
             }
         removeAllViews()
         auxBarInnerContainer = null
+        strokeBar = null
+        auxBarPinnedRv = null
         auxBarScrollableAdapter = null
         auxBarPinnedAdapter = null
         auxBarScrollableRv = null
@@ -998,6 +1053,16 @@ abstract class BaseKeyboard(
                     })
                 }
             }
+            val strokeControls = StrokeFilterBar(context, theme, isVertical) { target ->
+                onAction(KeyAction.StrokeFilter(target))
+            }.apply { visibility = View.GONE }
+            auxBarInnerLayout.add(strokeControls, lParams(matchParent, 0) {
+                topOfParent()
+                if (isVertical) above(auxBarLastKeyHolder!!) else bottomOfParent()
+                centerHorizontally()
+            })
+            strokeBar = strokeControls
+            auxBarPinnedRv = pinnedRv
             auxBarInnerContainer = auxBarInnerLayout
             auxBarScrollableAdapter = scrollableAdapter
             auxBarPinnedAdapter = pinnedAdapter
@@ -1034,6 +1099,9 @@ abstract class BaseKeyboard(
         keyboardWaterRippleView?.setOccluders(
             keyRows.flatMap { row -> row.children.mapNotNull { it as? KeyView }.toList() }
         )
+        updateAuxBarActions(lastAuxBarActions)
+        // Position/key fallbacks can change without changing the mode owner.
+        candidateFilterSourceListener?.invoke()
         refreshStickyModifierAppearance()
         Logx.i(LogTag.ColdStart,
             "${javaClass.simpleName}.reloadLayout rows=${keyRows.size} " +
@@ -1042,11 +1110,12 @@ abstract class BaseKeyboard(
     }
 
     fun updateAuxBarActions(actions: List<AuxBarAction>) {
+        lastAuxBarActions = actions
         val scrollable = actions.takeWhile { !it.isSeparator }
         val pinned = actions.drop(scrollable.size + 1).filter { !it.isSeparator }
         val cfg = auxBarConfig
         if (cfg?.position == AuxBarPosition.AbovePreedit) {
-            auxBarListener?.invoke(scrollable, pinned)
+            if (!showsStrokeControls) auxBarListener?.invoke(scrollable, pinned)
             return
         }
         if (cfg != null) {
@@ -1058,6 +1127,21 @@ abstract class BaseKeyboard(
     private fun applyAuxBarContent(scrollable: List<AuxBarAction>, pinned: List<AuxBarAction>) {
         val cfg = auxBarConfig ?: return
         val customKeys = auxBarKeyDefs
+        val controls = strokeBar
+        if (showsStrokeControls && controls != null) {
+            auxBarScrollableRv?.apply { stopScroll(); visibility = View.GONE }
+            auxBarScrollableContainer?.visibility = View.GONE
+            auxBarPinnedRv?.visibility = View.GONE
+            // Keep the product's pinLastKey shortcut, separate from five strokes and undo/clear.
+            showAuxBarLastKey(if (cfg.pinLastKey && (composing || strokeFilterState.available ||
+                strokeFilterState.sequence.isNotEmpty())) customKeys else emptyList())
+            controls.visibility = View.VISIBLE
+            controls.bind(strokeFilterState)
+            return
+        }
+        controls?.visibility = View.GONE
+        auxBarPinnedRv?.visibility = View.VISIBLE
+        auxBarScrollableRv?.visibility = View.VISIBLE
         val hasTabs = scrollable.isNotEmpty() || pinned.isNotEmpty()
         if (cfg.position == AuxBarPosition.Left || cfg.position == AuxBarPosition.Right) {
             applyVerticalAuxBarContent(scrollable, pinned, customKeys)
@@ -2861,6 +2945,7 @@ abstract class BaseKeyboard(
         view.setOnLongClickListener(null)
         view.repeatEnabled = false
         view.letterTapHandoverEnabled = false
+        view.strokeStartEnabled = false
         view.onRepeatListener = null
         view.onRepeatStartListener = null
         view.onRepeatMoveListener = null
@@ -2899,7 +2984,8 @@ abstract class BaseKeyboard(
             when (it) {
                 is KeyDef.Behavior.Press -> {
                     val action = it.action
-                    view.letterTapHandoverEnabled = !vivoKeypressWorkaround && action.isSingleVirtualLetterTap()
+                    view.strokeStartEnabled = action.isSingleVirtualLetterTap()
+                    view.letterTapHandoverEnabled = !vivoKeypressWorkaround && view.strokeStartEnabled
                     if (action !is StickyModifierAction) {
                         view.setOnClickListener { _ ->
                             onStickyConsumableAction(action)
@@ -3106,6 +3192,7 @@ abstract class BaseKeyboard(
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        if (w != oldw || h != oldh) cancelStrokeGesture()
         super.onSizeChanged(w, h, oldw, oldh)
 
         if (w != oldw && splitStateChanged(w)) postSplitReload()
@@ -3223,8 +3310,11 @@ abstract class BaseKeyboard(
         }
     }
 
+    private fun dispatchKeysTouchEvent(event: MotionEvent): Boolean = super.dispatchTouchEvent(event)
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val handled = super.dispatchTouchEvent(ev)
+        val handled = if (supportsStrokeGesture) strokeInput().dispatch(ev, ::dispatchKeysTouchEvent)
+            else dispatchKeysTouchEvent(ev)
         // The ordinary (non-vivo) path never populates touchTargets, so this is where a
         // deferred compose recreation gets its chance to run once the gesture is over.
         // POINTER_UP counts too: motion event splitting is on, so with two fingers down the
@@ -4255,6 +4345,7 @@ abstract class BaseKeyboard(
     }
 
     open fun onDetach() {
+        cancelStrokeGesture()
         // 键盘摘除（隐藏/切换）时释放提示条，否则 PopupWindow 会作为独立窗口留在
         // 屏幕上，且持有已脱树的锚点视图。
         dismissBackspaceClearPopup()

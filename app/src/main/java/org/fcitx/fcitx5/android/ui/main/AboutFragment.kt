@@ -78,6 +78,10 @@ class AboutFragment : PaddingPreferenceFragment() {
     override fun onResume() {
         super.onResume()
         val versionPreference = findPreference<Preference>("current_version") ?: return
+        if (BuildConfig.STROKE_TEST_BUILD) {
+            versionPreference.summary = Const.versionName
+            return
+        }
         val context = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
             try {

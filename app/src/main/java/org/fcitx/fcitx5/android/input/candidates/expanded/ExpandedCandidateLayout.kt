@@ -117,6 +117,10 @@ class ExpandedCandidateLayout(context: Context, private val theme: Theme) : Cons
     }
 
     val tabsContainer = constraintLayout()
+    var strokeActionListener: ((org.fcitx.fcitx5.android.core.StrokeActionTarget) -> Unit)? = null
+    val strokeBar = org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBar(context, theme, true) {
+        strokeActionListener?.invoke(it)
+    }.apply { visibility = android.view.View.GONE }
 
     val scrollableTabs = recyclerView {
         itemAnimator = null
@@ -222,6 +226,7 @@ class ExpandedCandidateLayout(context: Context, private val theme: Theme) : Cons
             above(singleFirstKey)
         })
         tabsContainer.apply {
+            add(strokeBar, lParams(matchParent, matchParent))
             add(scrollableTabs, lParams(matchParent, 0) {
                 topOfParent()
                 centerHorizontally()

@@ -18,6 +18,10 @@ import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.core.StrokeActionContext
+import org.fcitx.fcitx5.android.core.StrokeActionTarget
+import org.fcitx.fcitx5.android.core.StrokeFilterState
+import org.fcitx.fcitx5.android.core.StrokeOperation
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
@@ -117,6 +121,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             else -> return null
         }
         keyboards[name] = keyboard
+        keyboard.candidateFilterSourceListener = {
+            if (currentKeyboard === keyboard) applyAuxActions(lastAuxActions)
+        }
         return keyboard
     }
 
@@ -143,6 +150,34 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
 
     /** Most recent input panel data received via [onInputPanelUpdate]. */
     private var lastPanelData = FcitxEvent.InputPanelEvent.Data()
+    var candidateFilterSource: CandidateFilterSource = CandidateFilterSource()
+        private set
+    private var filterSourceInitialized = false
+    private var clearingStrokeContext: StrokeActionContext? = null
+    private val filterSourceListeners = linkedSetOf<() -> Unit>()
+
+    internal fun addCandidateFilterSourceListener(listener: () -> Unit) { filterSourceListeners += listener }
+    internal fun removeCandidateFilterSourceListener(listener: () -> Unit) { filterSourceListeners -= listener }
+
+    private fun syncCandidateFilterSource() {
+        val resolved = currentKeyboard?.candidateFilterSource ?: CandidateFilterSource()
+        val next = resolved.copy(owner = "$currentKeyboardName|${resolved.owner}")
+        if (filterSourceInitialized && candidateFilterSource == next) return
+        val changed = filterSourceInitialized
+        candidateFilterSource = next
+        filterSourceInitialized = true
+        if (changed) {
+            // CLEAR is enqueued only once for an epoch. The next epoch re-arms this gate.
+            val state = lastPanelData.stroke
+            if (state.available || state.sequence.isNotEmpty()) {
+                if (clearingStrokeContext != state.context) {
+                    clearingStrokeContext = state.context
+                    service.postStrokeAction(StrokeActionTarget(state.context, StrokeOperation.CLEAR))
+                }
+            }
+        }
+        filterSourceListeners.toList().forEach { it() }
+    }
     private var latchedLayerKey: String? = null
     private var oneShotLayerKey: String? = null
     private val layerHistory = ArrayDeque<String>()
@@ -282,6 +317,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         when (it) {
             is KeyAction.LayoutSwitchAction -> switchLayout(it.act, fromUserKey = true)
             is KeyAction.LayerSwitchAction -> handleLayerSwitchAction(it)
+            is KeyAction.StrokeFilter -> service.postStrokeAction(it.target)
             is KeyAction.AuxBarTrigger -> {
                 it.target?.let(service::postCandidateTabAction)
             }
@@ -335,9 +371,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
             it.auxBarListener = { scrollable, pinned ->
-                service.inputView?.updateAuxBar(
-                    (scrollable + pinned).filter { a -> !a.isSeparator }, keyActionListener
-                )
+                if (windowManager.isAttached(this) && currentKeyboard === it) {
+                    service.inputView?.updateAuxBar(
+                        (scrollable + pinned).filter { a -> !a.isSeparator }, keyActionListener
+                    )
+                }
             }
             keyboardView.apply { add(it, lParams(matchParent, matchParent)) }
             it.setTextScale(currentTextScale)
@@ -503,9 +541,18 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     private fun applyAuxActions(actions: List<AuxBarAction>) {
-        currentKeyboard?.updateAuxBarActions(actions)
+        syncCandidateFilterSource()
         val current = currentKeyboard
+        current?.updateStrokeFilter(lastPanelData.stroke)
+        current?.updateAuxBarActions(actions)
+        // Hidden KeyboardWindow still receives broadcasts; only expanded owns visible controls.
+        if (!windowManager.isAttached(this)) return
+        if (current?.auxBarPosition() == AuxBarPosition.AbovePreedit && current.showsStrokeControls) {
+            service.inputView?.updateStrokeAuxBar(lastPanelData.stroke) { service.postStrokeAction(it) }
+            return
+        }
         val fallbackToPreedit = noConfigAuxBarFallbackActive &&
+            current?.candidateFilterMode != CandidateFilterMode.STROKE &&
             currentKeyboardName == TextKeyboard.Name &&
             current?.auxBarPosition() == null
         if (fallbackToPreedit) {
@@ -689,6 +736,9 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         noConfigAuxBarFallbackActive = false
         preeditEmpty = true
         candidateEmpty = true
+        lastPanelData = FcitxEvent.InputPanelEvent.Data()
+        clearingStrokeContext = null
+        keyboards.values.forEach { it.updateStrokeFilter(StrokeFilterState()) }
         // Let updateCompositionState notify the active keyboard as well. Resetting
         // composingState directly can leave compose-aware keys in their old view.
         val inputClass = info.inputType and InputType.TYPE_MASK_CLASS
@@ -806,9 +856,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     override fun onInputPanelUpdate(data: FcitxEvent.InputPanelEvent.Data) {
         // Keep the raw panel data: onCandidateUpdate re-derives aux actions from it, and
         // must not block on the fcitx thread to fetch it.
+        val previousStroke = lastPanelData.stroke
         lastPanelData = data
+        if (clearingStrokeContext != data.stroke.context) clearingStrokeContext = null
         val auxActions = parseAuxActions(data)
-        if (auxActions == lastAuxActions) return
+        if (auxActions == lastAuxActions && previousStroke == data.stroke) return
         lastAuxActions = auxActions
         applyAuxActions(auxActions)
     }
@@ -834,9 +886,11 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             it.keyActionListener = keyActionListener
             it.popupActionListener = popupActionListener
             it.auxBarListener = { scrollable, pinned ->
-                service.inputView?.updateAuxBar(
-                    (scrollable + pinned).filter { a -> !a.isSeparator }, keyActionListener
-                )
+                if (windowManager.isAttached(this) && currentKeyboard === it) {
+                    service.inputView?.updateAuxBar(
+                        (scrollable + pinned).filter { a -> !a.isSeparator }, keyActionListener
+                    )
+                }
             }
             it.onAttach()
         }

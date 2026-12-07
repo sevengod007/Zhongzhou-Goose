@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stroke_test_update_disabled">笔画共存测试版不使用原版更新渠道，请安装相同测试包名的后续测试包。</string>
+    <string name="stroke_data_licenses">笔画筛选：代码与笔顺数据</string>
+    <string name="stroke_data_licenses_summary">Youmo、rime-stroke、cnchar；LGPL 与 MIT 许可及来源</string>
+</resources>
