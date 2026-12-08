@@ -24,9 +24,9 @@ android {
     namespace = packageBase
 
     defaultConfig {
-        applicationId = "io.github.sevengod007.zhongzhougoose.stroketest"
+        applicationId = "io.github.sandyyur.zhongzhougoose.fx"
         buildConfigField("boolean", "INPUT_DIAGNOSTICS", inputDiagnostics.toString())
-        buildConfigField("boolean", "STROKE_TEST_BUILD", "true")
+        buildConfigField("boolean", "UPDATE_CHECKS_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["appLabel"] = "@string/direct_rime_app_name"
         resValue("string", "ime_settings_activity", imeSettingsActivity)
@@ -59,13 +59,13 @@ android {
         release {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round")
-            resValue("string", "app_name", "中州鹅·笔画测试")
+            resValue("string", "app_name", "中州鹅 FX")
             proguardFile("proguard-rules.pro")
         }
         debug {
             resValue("mipmap", "app_icon", "@mipmap/ic_launcher_debug")
             resValue("mipmap", "app_icon_round", "@mipmap/ic_launcher_round_debug")
-            resValue("string", "app_name", "中州鹅·笔画测试")
+            resValue("string", "app_name", "中州鹅 FX")
         }
     }
 

@@ -1,14 +1,16 @@
-# 中州鹅
+# 中州鹅 FX
+
+本仓库由 `sevengod007` 独立维护，基于 SandyYuR/中州鹅与 Fcitx5 for Android 的工作。应用与输入法显示名称为「中州鹅 FX」，保留笔画筛选、全/字切换和 PR4 引擎功能；不自动合入上游回退。下列手册暂沿用上游通用说明，FX 差异以本仓库为准。
 
 <img src="artwork/zhongzhou-goose.svg" alt="中州鹅：展翅伸颈、咬住㞢的白鹅" width="96" height="96">
 
 中州鹅是一款直接调用 [Rime 中州韵](https://github.com/rime) 引擎的 Android 输入法。**Rime 方案**决定怎么打字、打出什么，**键盘布局**决定屏幕上有哪些键和手势，两者分开设置。
 
-[下载安装](https://github.com/SandyYuR/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sandyyur.github.io/ZzG-see-me/) · [反馈问题](https://github.com/SandyYuR/Zhongzhou-Goose/issues)
+[下载安装](https://github.com/sevengod007/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sandyyur.github.io/ZzG-see-me/) · [反馈问题](https://github.com/sevengod007/Zhongzhou-Goose/issues)
 
 ## 三步开始使用
 
-1. **安装**：在 [Releases](https://github.com/SandyYuR/Zhongzhou-Goose/releases) 下载与设备 ABI 一致的 `zhongzhoue-<版本>-<abi>.apk`，多数手机选 `arm64-v8a`。安装后在系统设置中启用并切换到「中州鹅」。
+1. **安装**：在[本仓库 Releases](https://github.com/sevengod007/Zhongzhou-Goose/releases) 选取 FX 安装包；只有明确发布的 FX 资产才用于本分叉，多数手机选 `arm64-v8a`。若列表为空，表示尚未发布应用 APK，不要改装上游或旧笔画测试包。安装后在系统设置中启用并切换到「中州鹅 FX」。
 2. **导入方案**：安装包**不含**中文方案和词典。打开「中州鹅 → 中州韵引擎 → 中州韵引擎设置」，导入完整的 Rime 方案（或指向已有的用户目录）并部署；万象方案用户也可以在「中州韵引擎 → 中州韵方案更新 → 万象更新」里下载和更新。跳过这一步只能打英文。
 3. **开始打字**：短按语言键切换中英文，长按打开方案选单。布局、主题和字体在「键盘」「外观」里调整，设置页可以按名称或拼音搜索。
 
@@ -27,7 +29,8 @@
 
 ## 安装须知
 
-- 正式版包名为 `io.github.sandyyur.zhongzhougoose`；Debug 版带 `.debug` 后缀，可与正式版共存，数据互相独立。
+- FX 正式版包名为 `io.github.sandyyur.zhongzhougoose.fx`，显示名为「中州鹅 FX」；Debug 版带 `.debug` 后缀。与上游正式包及旧笔画测试包独立安装，不自动迁移数据。覆盖同一 FX 包仍要求签名一致、版本码不倒退。
+- 当前禁用应用内更新，避免误推荐上游或旧测试包；源码与发布链接指向本仓库。
 - 如果装过旧包 `org.fcitx.fcitx5.android.fx.rime`，新包会独立安装，不会覆盖旧包或自动迁移数据。请先在旧版[导出备份](https://sandyyur.github.io/Zhongzhou-Goose/features/backup-restore)并保存到应用目录之外，再在新版手动恢复。重新启用并选中新输入法，确认方案和数据正常后再决定是否卸载旧版。
 - Rime 引擎已内置，不需要另装插件 APK；需要时可在「中州韵引擎 → 中州韵引擎设置 → 引擎变体」接入外部引擎。
 - 与其他 Rime 输入法同时使用时，各自用独立的工作目录，通过同步目录交换词典。
@@ -37,9 +40,9 @@
 
 ## 参与开发
 
-代码默认分支为 `Zhongzhou-Goose`。开发前先读 [AGENTS.md](AGENTS.md)，改界面再读 [DESIGN.md](DESIGN.md)。手册、协议与验证记录在 `docs` 分支，入口是[维护手册](https://sandyyur.github.io/Zhongzhou-Goose/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN)。
+代码默认分支为 `Zhongzhou-Goose`。开发前先读 [AGENTS.md](AGENTS.md)，改界面再读 [DESIGN.md](DESIGN.md)。通用手册与协议暂参考[上游维护手册](https://sandyyur.github.io/Zhongzhou-Goose/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN)，不要求本 fork 存在 `docs` 分支。
 
-默认分支的 Commit CI 验证代码并保留构建产物，不创建标签或 Release。维护者要发布时，在 [Actions → Commit CI](https://github.com/SandyYuR/Zhongzhou-Goose/actions/workflows/ci.yml) 选择 **Run workflow**，选默认分支并勾选 `publish_release`；四个 ABI 的签名构建和 JVM 测试全部通过后才创建 Nightly 预发布版。
+默认分支的 Commit CI 验证代码并保留构建产物，不创建标签或 Release。本 fork 当前应用 APK 只交付 `arm64-v8a`（SDK 仍完整提供四 ABI）。发布应用须单独授权后，在[本仓库 Actions → Commit CI](https://github.com/sevengod007/Zhongzhou-Goose/actions/workflows/ci.yml) 选择默认分支并勾选 `publish_release`；构建、测试、APK 门禁和稳定发布签名均需核验。临时测试签名不保证后续可覆盖安装。
 
 工具链为 Java 17、Android SDK 36、NDK `28.0.13004108`、CMake `3.31.6`，以 [Versions.kt](build-logic/convention/src/main/kotlin/Versions.kt) 为准。在仓库根目录构建 ARM64 Debug：
 
@@ -53,8 +56,8 @@ python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk
 - JVM 测试：`:app:testFxDebugUnitTest`。非空的 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，可用逗号分隔多个 ABI。
 - Windows：用 `gradlew.bat`；没有 Bash 时先执行 `git submodule update --init --depth 1 native/rime-prelude` 和 `gradlew.bat prepareRimeSdk`。
 - 在线开发：GitHub **Code → Codespaces**（建议 4 核 8 GB），首次启动会装好工具链并下载锁定的 Rime SDK；构建和测试分别对应 `bash .devcontainer/verify-build.sh` 与 `bash .devcontainer/test.sh`。
-- 内置引擎来自 [SandyYuR/librime 的 zhongzhou 分支](https://github.com/SandyYuR/librime/tree/zhongzhou)，版本由 [native/rime-sdk.lock.json](native/rime-sdk.lock.json) 固定，详见[原生依赖说明](native/README.md)。
-- 维护者选项：`-PinputDiagnostics=true` 生成逐键性能诊断包，`-PdirectRimePrototype=true` 额外构建 `.lab` 引擎诊断包（`io.github.sandyyur.zhongzhougoose.lab`）；日常构建不需要。
+- 内置引擎来自自己的 [sevengod007/librime](https://github.com/sevengod007/librime/releases/tag/android-sdk-20261208-fx-1)，固定 `3d94e2e`（保留 PR4），版本由 [native/rime-sdk.lock.json](native/rime-sdk.lock.json) 固定，详见[原生依赖说明](native/README.md)。
+- 维护者选项：`-PinputDiagnostics=true` 生成逐键性能诊断包，`-PdirectRimePrototype=true` 额外构建 `.lab` 引擎诊断包（`io.github.sandyyur.zhongzhougoose.fx.lab`）；日常构建不需要。
 
 ## 致谢与许可
 

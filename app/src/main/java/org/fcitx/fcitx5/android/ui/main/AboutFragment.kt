@@ -69,7 +69,7 @@ class AboutFragment : PaddingPreferenceFragment() {
                     navigateWithAnim(SettingsRoute.License)
                 }
                 addPreference(R.string.direct_rime_about_credits, R.string.direct_rime_about_credits_summary) {
-                    open(Const.githubRepo)
+                    open(Const.upstreamGithubRepo)
                 }
             }
         }
@@ -78,7 +78,7 @@ class AboutFragment : PaddingPreferenceFragment() {
     override fun onResume() {
         super.onResume()
         val versionPreference = findPreference<Preference>("current_version") ?: return
-        if (BuildConfig.STROKE_TEST_BUILD) {
+        if (!BuildConfig.UPDATE_CHECKS_ENABLED) {
             versionPreference.summary = Const.versionName
             return
         }

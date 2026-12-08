@@ -1,4 +1,6 @@
-# 笔画共存测试版验证清单
+# 笔画功能验证与历史共存测试记录
+
+**2026-12-08 身份变更**：当前为「中州鹅 FX」，release 包名 `io.github.sandyyur.zhongzhougoose.fx`、Debug 后缀 `.debug`、诊断包 `.fx.lab`。SDK 锁改用自己的 `sevengod007/librime`，精确保留 `3d94e2e`。以下开发时间、HEAD、run 与“未执行”描述为历史记录，不代表此次改名和 SDK 切换的产品编译或设备验证。当前源码门禁按 FX 名称、更新禁用与自家 SDK 来源检查。
 
 此文档列出后续**获授权后**在云端/一次性模拟器执行的验证；不在手机本地编译，不在原版包上运行测试，不需要卸载原版。现有Direct Rime CI新增C++源码清单已上传测试分支，尚未触发。
 
@@ -76,7 +78,7 @@ bash -n tools/test-direct-rime-frontend.sh
    - `direct-rime`的Snapshot回归及原有候选/布局共享/保存测试。
 3. 仅编译交付 `arm64-v8a` 测试包，检查最终合并Manifest/权限/Provider、目标包名与签名；不能只凭build.gradle判定成品。Commit CI的构建矩阵与发布完整性校验均只要求此ABI；Direct Rime CI的x86_64模拟器仍可做内部测试，但不交付其APK。
 4. 对每个生成APK执行`python3 tools/verify-direct-rime-apk.py <APK>`，包括笔画表摘要、同步descriptor与许可完整性。
-5. 在一次性模拟器执行`tools/test-direct-rime-frontend.sh`，其中已包含`input.keyboard.StrokeFilterBarTouchTest`。脚本的诊断包名已改成`io.github.sevengod007.zhongzhougoose.stroketest.debug`。
+5. 在一次性模拟器执行 `tools/test-direct-rime-frontend.sh`，其中已包含 `input.keyboard.StrokeFilterBarTouchTest`。当前脚本诊断包名为 `io.github.sandyyur.zhongzhougoose.fx.debug`。
 6. 保留产品编译和测试日志，测试失败不得将APK标为通过；安装到用户手机需另获明确同意。
 
 ## 人工验收

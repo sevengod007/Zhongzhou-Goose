@@ -65,14 +65,32 @@ def main():
                 check(key not in seen, f'duplicate resource {key}: {seen.get(key)} / {name}')
                 seen[key] = name
     gradle = read('app/build.gradle.kts')
-    check('applicationId = "io.github.sevengod007.zhongzhougoose.stroketest"' in gradle, 'test package missing')
+    check('applicationId = "io.github.sandyyur.zhongzhougoose.fx"' in gradle, 'FX package missing')
     check('applicationId = "io.github.sandyyur.zhongzhougoose"' not in gradle, 'upstream package still selected')
     check('namespace = packageBase' in gradle, 'JNI namespace accidentally renamed')
     lab = read('direct-rime/build.gradle.kts')
-    check('applicationId = "io.github.sevengod007.zhongzhougoose.stroketest.lab"' in lab, 'diagnostic package not isolated')
+    check('applicationId = "io.github.sandyyur.zhongzhougoose.fx.lab"' in lab, 'diagnostic package not isolated')
     check('"stroke-filter.tsv"' in lab, 'diagnostic stroke data not packaged')
     ET.fromstring(read('direct-rime/src/main/AndroidManifest.xml'))
-    check('"STROKE_TEST_BUILD", "true"' in gradle, 'test update channel guard missing')
+    check('"UPDATE_CHECKS_ENABLED", "false"' in gradle, 'FX update channel guard missing')
+    for source in (
+        'app/src/main/java/org/fcitx/fcitx5/android/ui/main/AboutFragment.kt',
+        'app/src/main/java/org/fcitx/fcitx5/android/ui/main/update/UpdateRepository.kt',
+    ):
+        check('if (!BuildConfig.UPDATE_CHECKS_ENABLED)' in read(source), f'update guard missing: {source}')
+    const = read('app/src/main/java/org/fcitx/fcitx5/android/utils/Const.kt')
+    check('const val githubRepo = "https://github.com/sevengod007/Zhongzhou-Goose"' in const,
+          'FX source/update repository differs')
+    check('$upstreamGithubRepo/blob/docs/' in const, 'upstream manuals should remain available')
+    prefs = read('app/src/main/java/org/fcitx/fcitx5/android/ui/main/update/UpdatePrefs.kt')
+    check('"update_release_cache_sevengod007_fx_v1"' in prefs and '"update_release_cache_v1"' not in prefs,
+          'FX update cache must not reuse unscoped upstream releases')
+    convention = read('build-logic/convention/src/main/kotlin/AndroidAppConventionPlugin.kt')
+    check('applicationIdSuffix = ".debug"' in convention, 'debug package isolation missing')
+    lock = json.loads(read('native/rime-sdk.lock.json'))
+    check(lock['repository'] == 'sevengod007/librime', 'SDK must come from own fork')
+    check(lock['librime_commit'] == '3d94e2eee0c880eaea34f30b109262051b132de8', 'SDK must retain PR4')
+    check(lock['abis'] == ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'], 'SDK ABI contract differs')
     manifest = ET.fromstring(read('app/src/main/AndroidManifest.xml'))
     android = '{http://schemas.android.com/apk/res/android}'
     check(android + 'sharedUserId' not in manifest.attrib, 'shared UID is not isolated')
@@ -83,10 +101,13 @@ def main():
         if node.tag == 'permission':
             check(node.attrib.get(android + 'name', '').startswith('${applicationId}.'), 'custom permission not isolated')
     labels = read('app/src/main/res/values/direct_rime.xml')
-    check('>中州鹅·笔画测试</string>' in labels, 'distinct launcher/IME name missing')
+    check(labels.count('>中州鹅 FX</string>') == 2, 'FX launcher/IME names missing')
+    check(gradle.count('resValue("string", "app_name", "中州鹅 FX")') == 2, 'FX build labels missing')
+    check(read('direct-rime/src/main/AndroidManifest.xml').count('中州鹅 FX 引擎诊断') == 2,
+          'FX diagnostic names missing')
     device_tests = read('tools/test-direct-rime-frontend.sh')
-    check('debug_package=io.github.sevengod007.zhongzhougoose.stroketest.debug' in device_tests,
-          'device diagnostics still target upstream package')
+    check('debug_package=io.github.sandyyur.zhongzhougoose.fx.debug' in device_tests,
+          'device diagnostics must target FX debug package')
     check('org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBarTouchTest' in device_tests,
           'device stroke tests not included')
     workflow = read('.github/workflows/direct-rime.yml')

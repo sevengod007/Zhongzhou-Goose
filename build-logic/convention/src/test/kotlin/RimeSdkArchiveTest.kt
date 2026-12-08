@@ -57,6 +57,16 @@ class RimeSdkArchiveTest {
         return zip to RimeSdkLock(1, "SandyYuR/librime", "android-sdk-test", "rime-android-sdk.zip", RimeSdkArchive.sha256(zip), commit, upstream, abis)
     }
 
+    @Test fun forkLockKeepsItsRepositoryUrlAndArchiveValidation() {
+        val (zip, original) = fixture()
+        val fork = original.copy(repository = "sevengod007/librime", tag = "android-sdk-20261208-fx-1")
+        fork.validate()
+        assertEquals("https://github.com/sevengod007/librime/releases/download/android-sdk-20261208-fx-1/rime-android-sdk.zip", fork.url)
+        val output = temporary.newFolder()
+        RimeSdkArchive.extract(zip, output, fork)
+        for (abi in abis) assertTrue(File(output, "librime/$abi/lib/librime.a").isFile)
+    }
+
     @Test fun verifiedSdkExtractsAllAbisAndSharedData() {
         val (zip, lock) = fixture()
         val output = temporary.newFolder()

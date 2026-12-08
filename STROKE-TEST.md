@@ -1,4 +1,10 @@
-# 笔画共存测试分支
+# 笔画功能与历史共存测试记录
+
+## 2026-12-08：恢复为中州鹅 FX
+
+笔画功能已合入自己的 `Zhongzhou-Goose` 主线（基线 `967a0859`）。当前恢复 FX 正式身份，显示名为「中州鹅 FX」；旧笔画测试的阶段报告留在下方，仅表示当时状态，不能当作当前 HEAD、验证结论或尚待开发的指令。引擎固定自己的 `sevengod007/librime@3d94e2e`（保留 PR4），SDK 为 `android-sdk-20261208-fx-1`。
+
+## 历史开发过程
 
 本分支基于上游 `ba0b3c2ee13b9801b403dadc198cf5caf5037185`，实现布局级候选筛选方式（拼音/笔画）、普通/展开候选联动，以及按键行为里的键盘划动笔画筛选。它不是正式版更新。
 
@@ -8,15 +14,15 @@
 
 | 构建 | applicationId |
 |---|---|
-| release | `io.github.sevengod007.zhongzhougoose.stroketest` |
-| debug | `io.github.sevengod007.zhongzhougoose.stroketest.debug` |
+| release | `io.github.sandyyur.zhongzhougoose.fx` |
+| debug | `io.github.sandyyur.zhongzhougoose.fx.debug` |
 
-桌面与系统输入法列表名称：**中州鹅·笔画测试**。源码namespace仍为`org.fcitx.fcitx5.android`，仅用于类/JNI标识，**不是Android安装包名**。权限和Provider authorities沿用`${applicationId}`隔离；默认词库、偏好、应用外部目录都属于测试包。
+桌面与系统输入法列表名称：**中州鹅 FX**。源码 namespace 仍为 `org.fcitx.fcitx5.android`，仅用于类/JNI 标识，**不是 Android 安装包名**。权限和 Provider authorities 沿用 `${applicationId}` 隔离；默认词库、偏好、应用外部目录都属于 FX 包。
 
-- 不覆盖原版、不迁移原版私有数据，不需要卸载原版。
-- 系统仍需单独启用、选择测试版输入法。
-- 请复制/导入测试方案到测试版自己的目录。**不要将两版指向同一外部Rime工作目录**，否则共享文件不受包名隔离保护。
-- 测试版禁用原版GitHub更新渠道。后续覆盖测试版必须保持相同包名与签名；`c6b05ab`已有云端临时测试签名APK，但不能保证这次签名会永久保留，也不代表本地后续修改已包含在该APK内。
+- 不覆盖上游正式包或旧 `io.github.sevengod007.zhongzhougoose.stroketest`，不自动迁移其私有数据，不需要卸载旧版。
+- 系统仍需单独启用、选择 FX 输入法。
+- 请复制/导入方案到 FX 自己的目录。**不要将两版指向同一外部 Rime 工作目录**，否则共享文件不受包名隔离保护。
+- FX 暂时禁用应用内更新，源码/发布入口指向本 fork，旧上游发布缓存不复用。覆盖同一 FX 包须保持相同签名、版本码不倒退；历史临时测试签名不保证后续可升级。
 
 ## 使用规则
 

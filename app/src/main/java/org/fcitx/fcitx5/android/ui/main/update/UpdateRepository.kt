@@ -42,7 +42,7 @@ object UpdateRepository {
     }
 
     suspend fun fetchLatestRelease(context: Context, forceRefresh: Boolean = false): ReleaseInfo {
-        if (BuildConfig.STROKE_TEST_BUILD) {
+        if (!BuildConfig.UPDATE_CHECKS_ENABLED) {
             throw IOException(context.getString(R.string.stroke_test_update_disabled))
         }
         if (!forceRefresh) {
