@@ -29,6 +29,9 @@ import org.fcitx.fcitx5.android.input.bar.ContinuousCornerGeometry
 import org.fcitx.fcitx5.android.input.bar.PreeditShapeDrawable
 import org.fcitx.fcitx5.android.input.font.FontProviders
 import org.fcitx.fcitx5.android.input.strokeSequenceGlyphs
+import org.fcitx.fcitx5.android.input.font.FontFaceSpans
+import org.fcitx.fcitx5.android.input.font.FontRole
+
 import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
@@ -83,6 +86,7 @@ open class PreeditUi(
         val fontSize = FontProviders.getFontSize("preedit_font", 16f)
         view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, fontSize)
         view.typeface = FontProviders.resolveTypeface("preedit_font", view.typeface)
+        FontFaceSpans.bind(view, FontRole.Preedit, view.typeface.style)
     }
 
     private fun createTextView() = textView {
