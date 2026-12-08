@@ -19,6 +19,9 @@ import sys
 import zipfile
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "signing"))
+from release_signing import load_policy, verify_apk
+
 KNOWN_ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 VERSION_PATTERN = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]*$")
 NATIVE_LIB_PATTERN = re.compile(r"^lib/([^/]+)/.+[.]so$")
@@ -88,12 +91,21 @@ def main():
     if not apks:
         fail(f"no APK under {arguments.artifacts}")
 
+    policy = load_policy()
+    signature_reports = {}
+    for apk in apks:
+        # Re-verify actual APK bytes, never trust the artifact's JSON sidecar.
+        report = verify_apk(apk, policy)
+        signature_reports[apk] = report
+
     releases = {}
     versions = set()
     commits = set()
     for apk in apks:
         abi = detect_abi(apk)
         version, commit = read_metadata(apk)
+        if signature_reports[apk]["version_name"] != version:
+            fail(f"{apk}: actual manifest versionName differs from build metadata")
         if abi in releases:
             fail(f"ABI {abi} appears twice: {releases[abi][0]} and {apk}")
         releases[abi] = (apk, version, commit)
@@ -127,6 +139,8 @@ def main():
             digest = hashlib.sha256(target.read_bytes()).hexdigest()
             rows.append((abi, target.name, target.stat().st_size, digest))
         (staging / "version.txt").write_text(version + "\n", encoding="utf-8")
+        (staging / "signing-verification.json").write_text(
+            json.dumps({abi: signature_reports[releases[abi][0]] for abi in expected_abis}, indent=2) + "\n", encoding="utf-8")
         if arguments.output.exists():
             shutil.rmtree(arguments.output)
         staging.rename(arguments.output)

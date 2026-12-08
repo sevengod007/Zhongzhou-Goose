@@ -40,6 +40,9 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Test fixed release-signing policy without private keys
+        run: python3 -B -m unittest discover -s tools/signing -v
+
       - name: Test input performance tools without device access
         run: python3 -m unittest discover -s tools/input-perf -p 'test_*.py' -v
 

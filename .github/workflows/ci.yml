@@ -36,9 +36,6 @@ jobs:
           - arm64-v8a
     env:
       BUILD_ABI: ${{ matrix.abi }}
-      SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
-      SIGN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      SIGN_KEY_PWD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - name: Fetch source code
         uses: actions/checkout@v7
@@ -83,10 +80,11 @@ jobs:
           ./prepare_personal_build.sh
 
       - name: Build signed ${{ matrix.abi }} Release and verify native dependencies and ART profile
+        # Inject the private key only here; SDK preparation must not decode it.
         env:
-          # Allow test builds without repository release-signing secrets.
-          # build-release.sh still signs the APK with a temporary test key when absent.
-          REQUIRE_RELEASE_SIGNING: 'false'
+          SIGN_KEY_BASE64: ${{ secrets.FX_SIGNING_KEY }}
+          SIGN_KEY_ALIAS: ${{ secrets.FX_KEY_ALIAS }}
+          SIGN_KEY_PWD: ${{ secrets.FX_KEY_PASSWORD }}
         run: |
           set -o pipefail
           bash tools/foxy-perf/build-release.sh "$RUNNER_TEMP/release-product" 2>&1 | tee build-output.log
@@ -135,6 +133,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
+
+      - name: Check fixed release-signing policy and failure boundaries
+        run: python3 -B -m unittest discover -s tools/signing -v
 
       - name: Check bundled clipboard rules and license packaging guards
         run: python3 -m unittest discover -s tools -p test_verify_clearurls_assets.py -v
@@ -217,6 +218,17 @@ jobs:
         with:
           pattern: direct-rime-frontend-*-release
           path: release-artifacts
+
+      - name: Setup Java for release signature verification
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android tools for release signature verification
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;36.1.0'
 
       - name: Prepare release assets
         id: assets
