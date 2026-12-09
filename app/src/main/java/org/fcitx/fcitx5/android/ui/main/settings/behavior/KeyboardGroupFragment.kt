@@ -28,6 +28,7 @@ import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.keyboard.NumericLayoutResolver
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
+import org.fcitx.fcitx5.android.ui.main.settings.DialogSeekBarPreference
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
@@ -76,6 +77,16 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             }
         }
         toRemove.forEach { screen.removePreference(it) }
+
+        if (group == GROUP_BEHAVIOR) {
+            screen.findPreference<DialogSeekBarPreference>("stroke_gesture_sensitivity")?.apply {
+                setDialogMessage(R.string.stroke_gesture_sensitivity_summary)
+                summaryProvider = Preference.SummaryProvider<DialogSeekBarPreference> { preference ->
+                    "${DialogSeekBarPreference.SimpleSummaryProvider.provideSummary(preference)}\n" +
+                        getString(R.string.stroke_gesture_sensitivity_summary)
+                }
+            }
+        }
 
         // Group 5 extras: keyboard definition tools
         if (group == GROUP_EDITORS) {
@@ -396,7 +407,8 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
             ),
             GROUP_BEHAVIOR to setOf(
                 "popup_on_key_press", "keyboard_long_press_delay",
-                "swipe_symbol_behavior", "stroke_gesture_enabled", "keep_keyboard_letters_uppercase",
+                "swipe_symbol_behavior", "stroke_gesture_enabled", "stroke_gesture_sensitivity",
+                "keep_keyboard_letters_uppercase",
                 "reset_keyboard_on_focus_change",
                 "space_long_press_behavior", "space_key_label_mode",
                 "space_swipe_move_cursor", "show_lang_switch_key",
