@@ -40,7 +40,6 @@ jclass errorClass = nullptr;
 jmethodID errorConstructor = nullptr;
 constexpr auto snapshotSignature =
     "(JJJZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZIZI[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;JJLjava/lang/String;ZZJ)V";
-    "(JJJZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZIZI[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;JJ)V";
 jobjectArray snapshotStrings(JNIEnv* env, const std::vector<std::string>& values,
                             const std::vector<std::string>* previous, jfieldID field,
                             std::u16string& decoded) {

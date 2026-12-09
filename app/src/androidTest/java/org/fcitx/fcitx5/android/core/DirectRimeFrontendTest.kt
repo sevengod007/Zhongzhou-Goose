@@ -256,6 +256,7 @@ class DirectRimeFrontendTest {
             sendKey('n'); sendKey('i')
             assertNull(setSingleFirstIfCurrent(true, session))
             assertEquals(original, getCandidates(0, 16).map { it.text })
+        }
     }
 
     @Test fun nativeSnapshotsShareOnlyEqualDisplayArrays(): Unit = runBlocking {
