@@ -22,6 +22,9 @@ import org.fcitx.fcitx5.android.core.RawConfig
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.ui.main.settings.DialogSeekBarPreference
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.RimeSchemeUpdatesFragment
@@ -72,6 +75,34 @@ class SettingsEntryNavigationTest {
         ?: entries().filterIsInstance<PreferenceGroup>().firstNotNullOfOrNull { group ->
             runCatching { group.find(title) }.getOrNull()
         } ?: error("Missing preference: $title")
+
+    @Test fun behaviorPagePlacesSensitivityDirectlyBelowTheStrokeSwitchWithAnExplanation() = page { activity, current ->
+        val preferences = AppPrefs.getInstance().keyboard
+        val oldEnabled = preferences.strokeGestureEnabled.getValue()
+        val oldSensitivity = preferences.strokeGestureSensitivity.getValue()
+        try {
+            preferences.strokeGestureEnabled.setValue(true)
+            preferences.strokeGestureSensitivity.setValue(64)
+            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+            host.navController.navigate(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_BEHAVIOR))
+            val behavior = current() as KeyboardGroupFragment
+            val entries = behavior.preferenceScreen.entries()
+            val switchIndex = entries.indexOfFirst { it.key == preferences.strokeGestureEnabled.key }
+            assertTrue(switchIndex >= 0)
+            val sensitivity = entries[switchIndex + 1] as DialogSeekBarPreference
+            assertEquals(preferences.strokeGestureSensitivity.key, sensitivity.key)
+            assertTrue(sensitivity.isEnabled)
+            assertEquals(0, sensitivity.min)
+            assertEquals(100, sensitivity.max)
+            val explanation = activity.getString(R.string.stroke_gesture_sensitivity_summary)
+            assertEquals(explanation, sensitivity.dialogMessage)
+            assertTrue(sensitivity.summary.toString().contains("64"))
+            assertTrue(sensitivity.summary.toString().contains(explanation))
+        } finally {
+            preferences.strokeGestureEnabled.setValue(oldEnabled)
+            preferences.strokeGestureSensitivity.setValue(oldSensitivity)
+        }
+    }
 
     @Test fun homeHasOnlyTheKeyboardTestActionAndAboutIsTheLastMoreEntry() = page { activity, current ->
         val home = current() as MainFragment

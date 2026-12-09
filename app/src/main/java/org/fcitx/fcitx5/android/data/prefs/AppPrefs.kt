@@ -22,6 +22,7 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateM
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase
 import org.fcitx.fcitx5.android.input.keyboard.SpaceKeyLabelMode
 import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
+import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivity
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSymbolDirection
 import org.fcitx.fcitx5.android.input.editing.TextEditingStyle
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
@@ -247,6 +248,15 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             false,
             R.string.stroke_gesture_enabled_summary
         )
+        val strokeGestureSensitivity = int(
+            R.string.stroke_gesture_sensitivity,
+            "stroke_gesture_sensitivity",
+            StrokeGestureSensitivity.DEFAULT_VALUE,
+            StrokeGestureSensitivity.MIN_VALUE,
+            StrokeGestureSensitivity.MAX_VALUE
+        ) {
+            strokeGestureEnabled.getValue()
+        }
         val longPressDelay = int(
             R.string.keyboard_long_press_delay,
             "keyboard_long_press_delay",
