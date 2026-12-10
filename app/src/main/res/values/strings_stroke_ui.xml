@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="stroke_gesture_enabled">键盘划动笔画筛选</string>
-    <string name="stroke_gesture_enabled_summary">组合中可从字母或数字键划出笔画筛选。</string>
     <string name="stroke_gesture_sensitivity">划动笔画灵敏度</string>
-    <string name="stroke_gesture_sensitivity_summary">默认高，灵敏度越高越容易起笔。</string>
     <string name="stroke_gesture_sensitivity_low">低</string>
     <string name="stroke_gesture_sensitivity_medium">中</string>
     <string name="stroke_gesture_sensitivity_high">高</string>

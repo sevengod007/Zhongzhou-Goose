@@ -245,8 +245,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val strokeGestureEnabled = switch(
             R.string.stroke_gesture_enabled,
             "stroke_gesture_enabled",
-            false,
-            R.string.stroke_gesture_enabled_summary
+            false
         )
         val strokeGestureSensitivity = enumList(
             R.string.stroke_gesture_sensitivity,

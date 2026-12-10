@@ -127,7 +127,7 @@ class SettingsEntryNavigationTest {
                 .findPreference<ListPreference>(key))
             assertEquals("HIGH", sensitivity.value)
             assertEquals(listOf("低", "中", "高"), sensitivity.entries.toList())
-            assertEquals("高\n默认高，灵敏度越高越容易起笔。", sensitivity.summary.toString())
+            assertEquals("高", sensitivity.summary.toString())
             assertFalse(sensitivity.summary.toString().contains("dp"))
             assertFalse(sensitivity.summary.toString().any(Char::isDigit))
             assertNull(sensitivity.dialogMessage)
@@ -164,10 +164,10 @@ class SettingsEntryNavigationTest {
             assertEquals("HIGH", requireNotNull(sensitivity.sharedPreferences)
                 .getString(preferences.strokeGestureSensitivity.key, null))
             assertTrue(sensitivity.isEnabled)
-            val explanation = activity.getString(R.string.stroke_gesture_sensitivity_summary)
+            val strokeSwitch = entries[switchIndex] as SwitchPreferenceCompat
+            assertNull(strokeSwitch.summary)
             assertNull(sensitivity.dialogMessage)
-            assertEquals("高\n$explanation", sensitivity.summary.toString())
-            assertEquals("高", sensitivity.summary.toString().substringBefore('\n'))
+            assertEquals("高", sensitivity.summary.toString())
         } finally {
             preferences.strokeGestureEnabled.setValue(oldEnabled)
             preferences.strokeGestureSensitivity.setValue(oldSensitivity)
@@ -201,7 +201,7 @@ class SettingsEntryNavigationTest {
             assertEquals("LOW", requireNotNull(sensitivity.sharedPreferences)
                 .getString(preferences.strokeGestureSensitivity.key, null))
             assertEquals("LOW", sensitivity.value)
-            assertEquals("低\n${activity.getString(R.string.stroke_gesture_sensitivity_summary)}", sensitivity.summary.toString())
+            assertEquals("低", sensitivity.summary.toString())
 
             val switch = requireNotNull(behavior.findPreference<SwitchPreferenceCompat>(preferences.strokeGestureEnabled.key))
             switch.performClick()
@@ -225,7 +225,7 @@ class SettingsEntryNavigationTest {
             assertEquals("LOW", requireNotNull(reopened.sharedPreferences)
                 .getString(preferences.strokeGestureSensitivity.key, null))
             assertEquals("LOW", reopened.value)
-            assertEquals("低\n${activity.getString(R.string.stroke_gesture_sensitivity_summary)}", reopened.summary.toString())
+            assertEquals("低", reopened.summary.toString())
             assertTrue(reopened.isEnabled)
         } finally {
             preferences.strokeGestureEnabled.setValue(oldEnabled)

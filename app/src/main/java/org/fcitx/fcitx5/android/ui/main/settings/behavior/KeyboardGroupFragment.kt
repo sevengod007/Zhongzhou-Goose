@@ -77,16 +77,6 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         }
         toRemove.forEach { screen.removePreference(it) }
 
-        if (group == GROUP_BEHAVIOR) {
-            screen.findPreference<ListPreference>("stroke_gesture_sensitivity")?.apply {
-                // Keep the explanation in the summary; a dialog message can hide list choices.
-                summaryProvider = Preference.SummaryProvider<ListPreference> { preference ->
-                    "${ListPreference.SimpleSummaryProvider.getInstance().provideSummary(preference)}\n" +
-                        getString(R.string.stroke_gesture_sensitivity_summary)
-                }
-            }
-        }
-
         // Group 5 extras: keyboard definition tools
         if (group == GROUP_EDITORS) {
             val managerEntry = SettingsGroupSpecs.keyboardLayoutManager

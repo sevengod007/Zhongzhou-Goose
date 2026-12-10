@@ -79,20 +79,24 @@ class StrokeGestureSensitivityPreferenceTest {
         assertEquals(50f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
     }
 
-    @Test fun allSensitivityTiersHaveNamedLabelsAndShortSummary() {
+    @Test fun allSensitivityTiersHaveNamedLabelsWithoutExtraDescription() {
         val labels = listOf(
             R.string.stroke_gesture_sensitivity_low,
             R.string.stroke_gesture_sensitivity_medium,
             R.string.stroke_gesture_sensitivity_high
         ).map { context.getString(it) }
         assertEquals(listOf("低", "中", "高"), labels)
-        assertEquals("低", labels[0])
-        assertEquals("中", labels[1])
-        assertEquals("高", labels[2])
-        assertEquals("默认高，灵敏度越高越容易起笔。",
-            context.getString(R.string.stroke_gesture_sensitivity_summary))
-        assertFalse(context.getString(R.string.stroke_gesture_sensitivity_summary).contains("dp"))
-        assertFalse(context.getString(R.string.stroke_gesture_sensitivity_summary).any(Char::isDigit))
+        val prefs = AppPrefs(storage).keyboard
+        val switch = prefs.managedPreferencesUi.single { it.key == prefs.strokeGestureEnabled.key }
+            as ManagedPreferenceUi.Switch
+        assertNull(switch.summary)
+        assertNull(switch.createUi(context).summary)
+        val sensitivity = prefs.managedPreferencesUi.single { it.key == key }
+            as ManagedPreferenceUi.StringList<*>
+        val preference = sensitivity.createUi(context)
+        preference.value = "HIGH"
+        assertEquals("高", preference.summary.toString())
+        assertNull(preference.dialogMessage)
     }
 
     @Test fun legacyIntegerSettingsMigrateToNearestNamedLevel() {
