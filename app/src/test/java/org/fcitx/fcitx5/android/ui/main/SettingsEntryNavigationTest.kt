@@ -31,6 +31,7 @@ import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivityLevel
+import org.fcitx.fcitx5.android.ui.main.modified.MyListPreferenceDialogFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
@@ -54,7 +55,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
 
@@ -190,20 +190,44 @@ class SettingsEntryNavigationTest {
             val behavior = openBehavior()
             val sensitivity = requireNotNull(behavior.findPreference<ListPreference>(preferences.strokeGestureSensitivity.key))
             assertSame(preferences.strokeGestureSensitivity.sharedPreferences, sensitivity.sharedPreferences)
+            val dialogManager = behavior.parentFragmentManager
+            val dialogTag = behavior.javaClass.name
+            assertNull("A previous preference dialog must not block this click",
+                dialogManager.findFragmentByTag(dialogTag))
             sensitivity.performClick()
-            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            // MyPreferenceFragment uses the page's class name and commits show() asynchronously.
+            // Finish this page's transaction; a global latest dialog may be null or unrelated.
+            dialogManager.executePendingTransactions()
+            shadowOf(Looper.getMainLooper()).idle()
+            val dialogFragment = requireNotNull(dialogManager.findFragmentByTag(dialogTag)
+                as? MyListPreferenceDialogFragment) { "Sensitivity list dialog was not created" }
             try {
+                assertSame("The dialog must belong to the clicked sensitivity preference",
+                    sensitivity, dialogFragment.preference)
+                val dialog = requireNotNull(dialogFragment.dialog as? AlertDialog) {
+                    "Sensitivity list dialog must create an AppCompat AlertDialog"
+                }
+                assertTrue("Sensitivity list dialog must be showing", dialog.isShowing)
+                assertNull(sensitivity.dialogMessage)
                 val messageView = dialog.findViewById<TextView>(android.R.id.message)
                 assertTrue("Sensitivity choices must not show an explanation", messageView?.text.isNullOrEmpty())
                 assertEquals(1, dialog.listView.checkedItemPosition)
-                dialog.listView.performItemClick(null, 0, 0L)
+                assertTrue("Selecting low sensitivity must be handled",
+                    dialog.listView.performItemClick(null, 0, 0L))
                 shadowOf(Looper.getMainLooper()).idle()
-            } finally { dialog.dismiss() }
-            assertEquals(StrokeGestureSensitivityLevel.LOW, preferences.strokeGestureSensitivity.getValue())
-            assertEquals("LOW", requireNotNull(sensitivity.sharedPreferences)
-                .getString(preferences.strokeGestureSensitivity.key, null))
-            assertEquals("LOW", sensitivity.value)
-            assertEquals("低", sensitivity.summary.toString())
+                dialogManager.executePendingTransactions()
+                assertFalse("Selecting a choice must close the sensitivity dialog", dialog.isShowing)
+                assertNull("The selected dialog must be removed", dialogManager.findFragmentByTag(dialogTag))
+                assertEquals(StrokeGestureSensitivityLevel.LOW, preferences.strokeGestureSensitivity.getValue())
+                assertEquals("LOW", requireNotNull(sensitivity.sharedPreferences)
+                    .getString(preferences.strokeGestureSensitivity.key, null))
+                assertEquals("LOW", sensitivity.value)
+                assertEquals("低", sensitivity.summary.toString())
+            } finally {
+                dialogFragment.dismiss()
+                dialogManager.executePendingTransactions()
+                shadowOf(Looper.getMainLooper()).idle()
+            }
 
             val switch = requireNotNull(behavior.findPreference<SwitchPreferenceCompat>(preferences.strokeGestureEnabled.key))
             switch.performClick()
