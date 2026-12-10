@@ -3,5 +3,5 @@
     <string name="text_keyboard_layout_candidate_filter_mode">候选筛选方式</string>
     <string name="text_keyboard_layout_candidate_filter_pinyin">拼音</string>
     <string name="text_keyboard_layout_candidate_filter_stroke">笔画</string>
-    <string name="text_keyboard_layout_candidate_filter_stroke_count">横、竖、撇、点、折固定显示；拼音数量不变。</string>
+    <string name="text_keyboard_layout_candidate_filter_stroke_count">固定显示五类笔画。</string>
 </resources>

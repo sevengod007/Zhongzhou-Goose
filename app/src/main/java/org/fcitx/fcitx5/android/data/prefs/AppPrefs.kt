@@ -251,7 +251,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val strokeGestureSensitivity = enumList(
             R.string.stroke_gesture_sensitivity,
             "stroke_gesture_sensitivity",
-            StrokeGestureSensitivityLevel.MEDIUM,
+            StrokeGestureSensitivityLevel.HIGH,
             listOf(
                 StrokeGestureSensitivityLevel.LOW,
                 StrokeGestureSensitivityLevel.MEDIUM,

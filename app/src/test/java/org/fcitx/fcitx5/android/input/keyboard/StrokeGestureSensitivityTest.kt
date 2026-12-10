@@ -5,20 +5,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StrokeGestureSensitivityTest {
-    @Test fun middleDefaultIs100DpAndAllPresetsHonorPlatformThreshold() {
-        assertSame(StrokeGestureSensitivityLevel.MEDIUM, StrokeGestureSensitivity.DEFAULT_VALUE)
+    @Test fun highDefaultIs50DpAndAllPresetsHonorPlatformThreshold() {
+        assertSame(StrokeGestureSensitivityLevel.HIGH, StrokeGestureSensitivity.DEFAULT_VALUE)
         for (density in listOf(0.75f, 1f, 1.5f, 2f, 3.5f)) {
             for (slop in listOf(0f, 8f * density, 18f * density, 36f * density)) {
-                assertEquals(maxOf(150f * density, slop), threshold(StrokeGestureSensitivityLevel.LOW, density, slop), 0f)
-                assertEquals(maxOf(100f * density, slop), threshold(StrokeGestureSensitivityLevel.MEDIUM, density, slop), 0f)
+                assertEquals(maxOf(100f * density, slop), threshold(StrokeGestureSensitivityLevel.LOW, density, slop), 0f)
+                assertEquals(maxOf(75f * density, slop), threshold(StrokeGestureSensitivityLevel.MEDIUM, density, slop), 0f)
                 assertEquals(maxOf(50f * density, slop), threshold(StrokeGestureSensitivityLevel.HIGH, density, slop), 0f)
             }
         }
     }
 
     @Test fun namedLevelsAreOrderedByDeliberateness() {
-        assertEquals(150, StrokeGestureSensitivityLevel.LOW.distanceDp)
-        assertEquals(100, StrokeGestureSensitivityLevel.MEDIUM.distanceDp)
+        assertEquals(100, StrokeGestureSensitivityLevel.LOW.distanceDp)
+        assertEquals(75, StrokeGestureSensitivityLevel.MEDIUM.distanceDp)
         assertEquals(50, StrokeGestureSensitivityLevel.HIGH.distanceDp)
         assertTrue(threshold(StrokeGestureSensitivityLevel.LOW) > threshold(StrokeGestureSensitivityLevel.MEDIUM))
         assertTrue(threshold(StrokeGestureSensitivityLevel.MEDIUM) > threshold(StrokeGestureSensitivityLevel.HIGH))
@@ -49,15 +49,15 @@ class StrokeGestureSensitivityTest {
         }
     }
 
-    @Test fun lowSensitivityCapturesAt150DpButNotBelow() {
+    @Test fun lowSensitivityCapturesAt100DpButNotBelow() {
         for (density in listOf(0.75f, 1f, 2f, 3.5f)) {
             val low = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.LOW, density), 1.5f * density, 300)
             low.begin(0f, 0f, 0)
-            low.move(149f * density, 0f, 20, finalPoint = true)
+            low.move(99f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.PENDING, low.stage)
             assertNull(low.finish())
             low.begin(0f, 0f, 0)
-            low.move(150f * density, 0f, 20, finalPoint = true)
+            low.move(100f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.CAPTURED, low.stage)
             assertEquals('h', low.finish())
         }
@@ -65,27 +65,27 @@ class StrokeGestureSensitivityTest {
 
     @Test fun malformedDisplayMetricsNeverProduceNaNOrAnUnboundedThreshold() {
         for (density in listOf(Float.NaN, Float.POSITIVE_INFINITY, 0f, -2f)) {
-            assertEquals(100f, threshold(StrokeGestureSensitivity.DEFAULT_VALUE, density), 0f)
+            assertEquals(50f, threshold(StrokeGestureSensitivity.DEFAULT_VALUE, density), 0f)
         }
         for (slop in listOf(Float.NaN, Float.POSITIVE_INFINITY, -2f)) {
-            assertEquals(100f, threshold(StrokeGestureSensitivity.DEFAULT_VALUE, 1f, slop), 0f)
+            assertEquals(50f, threshold(StrokeGestureSensitivity.DEFAULT_VALUE, 1f, slop), 0f)
         }
     }
 
     @Test fun sameMovementPassesThroughAtLowSensitivityButCapturesAtHighSensitivity() {
         val low = tracker(StrokeGestureSensitivityLevel.LOW)
         low.begin(0f, 0f, 0)
-        low.move(75f, 0f, 20, finalPoint = true)
+        low.move(60f, 0f, 20, finalPoint = true)
         assertEquals(StrokeGestureTracker.Stage.PENDING, low.stage)
         assertNull(low.finish())
         val medium = tracker(StrokeGestureSensitivityLevel.MEDIUM)
         medium.begin(0f, 0f, 0)
-        medium.move(75f, 0f, 20, finalPoint = true)
+        medium.move(60f, 0f, 20, finalPoint = true)
         assertEquals(StrokeGestureTracker.Stage.PENDING, medium.stage)
         assertNull(medium.finish())
         val high = tracker(StrokeGestureSensitivityLevel.HIGH)
         high.begin(0f, 0f, 0)
-        high.move(75f, 0f, 20, finalPoint = true)
+        high.move(60f, 0f, 20, finalPoint = true)
         assertEquals(StrokeGestureTracker.Stage.CAPTURED, high.stage)
         assertEquals('h', high.finish())
     }
@@ -104,11 +104,11 @@ class StrokeGestureSensitivityTest {
 
             val medium = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.MEDIUM, density, 8f * density), 1.5f * density, 300)
             medium.begin(0f, 0f, 0)
-            medium.move(99f * density, 0f, 20, finalPoint = true)
+            medium.move(74f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.PENDING, medium.stage)
             assertNull(medium.finish())
             medium.begin(0f, 0f, 0)
-            medium.move(100f * density, 0f, 20, finalPoint = true)
+            medium.move(75f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.CAPTURED, medium.stage)
             assertEquals('h', medium.finish())
         }

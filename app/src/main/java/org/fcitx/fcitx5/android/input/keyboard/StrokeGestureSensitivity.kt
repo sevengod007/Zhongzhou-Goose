@@ -9,14 +9,14 @@ enum class StrokeGestureSensitivityLevel(
     override val stringRes: Int,
     val distanceDp: Int
 ) : ManagedPreferenceEnum {
-    LOW(R.string.stroke_gesture_sensitivity_low, 150),
-    MEDIUM(R.string.stroke_gesture_sensitivity_medium, 100),
+    LOW(R.string.stroke_gesture_sensitivity_low, 100),
+    MEDIUM(R.string.stroke_gesture_sensitivity_medium, 75),
     HIGH(R.string.stroke_gesture_sensitivity_high, 50)
 }
 
 /** Only the takeover distance changes; sampling, timeouts and stroke geometry stay unchanged. */
 internal object StrokeGestureSensitivity {
-    val DEFAULT_VALUE = StrokeGestureSensitivityLevel.MEDIUM
+    val DEFAULT_VALUE = StrokeGestureSensitivityLevel.HIGH
 
     fun thresholdPx(level: StrokeGestureSensitivityLevel, density: Float, touchSlopPx: Float): Float {
         val safeDensity = density.takeIf { it.isFinite() && it > 0f } ?: 1f

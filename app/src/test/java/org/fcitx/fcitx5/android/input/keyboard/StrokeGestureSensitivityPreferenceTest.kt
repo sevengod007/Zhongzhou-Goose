@@ -27,12 +27,12 @@ class StrokeGestureSensitivityPreferenceTest {
 
     @Before fun clearStorage() { assertTrue(storage.edit().clear().commit()) }
 
-    @Test fun freshInstallPreservesOptInAndUsesMiddleDefaultWithoutWritingIt() {
+    @Test fun freshInstallPreservesOptInAndUsesHighDefaultWithoutWritingIt() {
         val prefs = AppPrefs(storage).keyboard
         assertFalse(prefs.strokeGestureEnabled.getValue())
-        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, prefs.strokeGestureSensitivity.getValue())
+        assertEquals(StrokeGestureSensitivityLevel.HIGH, prefs.strokeGestureSensitivity.getValue())
         assertFalse(storage.contains(key))
-        assertEquals(100f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
+        assertEquals(50f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
     }
 
     @Test fun threeChoicesFollowTheSwitchAndStayInTheBehaviorGroup() {
@@ -42,7 +42,7 @@ class StrokeGestureSensitivityPreferenceTest {
         val sensitivity = ui[switchIndex + 1] as ManagedPreferenceUi.StringList<*>
         assertEquals(key, sensitivity.key)
         assertEquals(R.string.stroke_gesture_sensitivity, sensitivity.title)
-        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, sensitivity.defaultValue)
+        assertEquals(StrokeGestureSensitivityLevel.HIGH, sensitivity.defaultValue)
         assertEquals(StrokeGestureSensitivityLevel.values().toList(), sensitivity.entryValues)
         assertEquals(listOf(R.string.stroke_gesture_sensitivity_low,
             R.string.stroke_gesture_sensitivity_medium, R.string.stroke_gesture_sensitivity_high), sensitivity.entryLabels)
@@ -70,24 +70,29 @@ class StrokeGestureSensitivityPreferenceTest {
         }
     }
 
-    @Test fun invalidStoredValueFallsBackToTheMiddleLevel() {
+    @Test fun invalidStoredValueFallsBackToTheHighLevel() {
         val prefs = AppPrefs(storage).keyboard
         assertTrue(storage.edit().putString(key, "invalid").commit())
-        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, prefs.strokeGestureSensitivity.getValue())
+        assertEquals(StrokeGestureSensitivityLevel.HIGH, prefs.strokeGestureSensitivity.getValue())
         assertTrue(storage.edit().putBoolean(key, true).commit())
-        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, prefs.strokeGestureSensitivity.getValue())
-        assertEquals(100f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
+        assertEquals(StrokeGestureSensitivityLevel.HIGH, prefs.strokeGestureSensitivity.getValue())
+        assertEquals(50f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
     }
 
-    @Test fun allSensitivityTiersHaveConciseDpLabelsAndSummary() {
+    @Test fun allSensitivityTiersHaveNamedLabelsAndShortSummary() {
         val labels = listOf(
             R.string.stroke_gesture_sensitivity_low,
             R.string.stroke_gesture_sensitivity_medium,
             R.string.stroke_gesture_sensitivity_high
         ).map { context.getString(it) }
         assertEquals(listOf("低", "中", "高"), labels)
-        assertEquals("低150dp，中100dp，高50dp；默认中档。",
+        assertEquals("低", labels[0])
+        assertEquals("中", labels[1])
+        assertEquals("高", labels[2])
+        assertEquals("默认高，灵敏度越高越容易起笔。",
             context.getString(R.string.stroke_gesture_sensitivity_summary))
+        assertFalse(context.getString(R.string.stroke_gesture_sensitivity_summary).contains("dp"))
+        assertFalse(context.getString(R.string.stroke_gesture_sensitivity_summary).any(Char::isDigit))
     }
 
     @Test fun legacyIntegerSettingsMigrateToNearestNamedLevel() {
@@ -112,7 +117,7 @@ class StrokeGestureSensitivityPreferenceTest {
         assertTrue(storage.edit().putInt("app_prefs_migration_version", 2).commit())
         org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
         assertFalse(storage.contains(key))
-        assertEquals(StrokeGestureSensitivityLevel.MEDIUM,
+        assertEquals(StrokeGestureSensitivityLevel.HIGH,
             AppPrefs(storage).keyboard.strokeGestureSensitivity.getValue())
         assertTrue(storage.edit().putString(key, "LOW").commit())
         org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
