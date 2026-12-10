@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import android.os.Build
 import android.os.Looper
 import android.os.UserManager
+import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuItemImpl
 import androidx.navigation.fragment.NavHostFragment
@@ -65,7 +66,7 @@ class SettingsEntryNavigationTest {
     private lateinit var navigationStorage: SharedPreferences
 
     @Before fun prepareDaemon() {
-        val application = RuntimeEnvironment.getApplication<FcitxApplication>()
+        val application = RuntimeEnvironment.getApplication()
         originalAppPrefs = AppPrefs.getInstance()
         // The editor shadow binds AppPrefs to editor-test, but real preference widgets use the
         // default file. Rebind only this test to the same storage used by PreferenceManager.
@@ -192,7 +193,8 @@ class SettingsEntryNavigationTest {
             sensitivity.performClick()
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog
             try {
-                assertNull(dialog.message)
+                val messageView = dialog.findViewById<TextView>(android.R.id.message)
+                assertTrue("Sensitivity choices must not show an explanation", messageView?.text.isNullOrEmpty())
                 assertEquals(1, dialog.listView.checkedItemPosition)
                 dialog.listView.performItemClick(null, 0, 0L)
                 shadowOf(Looper.getMainLooper()).idle()
