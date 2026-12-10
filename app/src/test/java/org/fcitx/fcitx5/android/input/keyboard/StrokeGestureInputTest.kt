@@ -53,11 +53,82 @@ class StrokeGestureInputTest {
     }
 
     private fun fixture(block: (Fixture) -> Unit) {
-        val preference = AppPrefs.getInstance().keyboard.longPressDelay
+        val preferences = AppPrefs.getInstance().keyboard
+        val preference = preferences.longPressDelay
+        val sensitivity = preferences.strokeGestureSensitivity
         val old = preference.getValue()
+        val oldSensitivity = sensitivity.getValue()
         preference.setValue(300)
+        sensitivity.setValue(StrokeGestureSensitivity.DEFAULT_VALUE)
         val f = Fixture()
-        try { block(f) } finally { f.input.cancel(); f.keyboard.onDetach(); preference.setValue(old) }
+        try { block(f) } finally {
+            f.input.cancel()
+            f.keyboard.onDetach()
+            preference.setValue(old)
+            sensitivity.setValue(oldSensitivity)
+        }
+    }
+
+    private fun movementBetweenThresholds(f: Fixture): Float {
+        val density = f.keyboard.resources.displayMetrics.density
+        val slop = android.view.ViewConfiguration.get(f.keyboard.context).scaledTouchSlop.toFloat()
+        val low = StrokeGestureSensitivity.thresholdPx(StrokeGestureSensitivityLevel.LOW, density, slop)
+        val high = StrokeGestureSensitivity.thresholdPx(StrokeGestureSensitivityLevel.HIGH, density, slop)
+        assertTrue("Fixture must expose different low/high thresholds", low > high)
+        return (low + high) / 2f
+    }
+
+    @Test fun sensitivityPreferenceChangesTakeoverForTheSameMovement() = fixture { f ->
+        val preference = AppPrefs.getInstance().keyboard.strokeGestureSensitivity
+        val movement = movementBetweenThresholds(f)
+        preference.setValue(StrokeGestureSensitivityLevel.LOW)
+        f.send(MotionEvent.ACTION_DOWN)
+        f.send(MotionEvent.ACTION_UP, movement, 20)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
+        assertTrue(f.strokes.isEmpty())
+        f.keys.clear()
+        preference.setValue(StrokeGestureSensitivityLevel.HIGH)
+        f.send(MotionEvent.ACTION_DOWN)
+        f.send(MotionEvent.ACTION_UP, movement, 20)
+        f.send(MotionEvent.ACTION_UP, movement, 21)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
+        assertEquals(listOf(StrokeActionTarget(f.state.context, StrokeOperation.HORIZONTAL)), f.strokes)
+    }
+
+    @Test fun sensitivityIsSnapshottedAtDownAndChangesOnlyTheNextGesture() = fixture { f ->
+        val preference = AppPrefs.getInstance().keyboard.strokeGestureSensitivity
+        val movement = movementBetweenThresholds(f)
+        preference.setValue(StrokeGestureSensitivityLevel.LOW)
+        f.send(MotionEvent.ACTION_DOWN)
+        preference.setValue(StrokeGestureSensitivityLevel.HIGH)
+        f.send(MotionEvent.ACTION_UP, movement, 20)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
+        assertTrue(f.strokes.isEmpty())
+        f.keys.clear()
+        f.send(MotionEvent.ACTION_DOWN)
+        preference.setValue(StrokeGestureSensitivityLevel.LOW)
+        f.send(MotionEvent.ACTION_UP, movement, 20)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
+        assertEquals(1, f.strokes.size)
+        f.keys.clear()
+        f.send(MotionEvent.ACTION_DOWN)
+        f.send(MotionEvent.ACTION_UP, movement, 20)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
+        assertEquals(1, f.strokes.size)
+    }
+
+    @Test fun highestSensitivityStillPreservesLongPressAndPreCaptureCancel() = fixture { f ->
+        AppPrefs.getInstance().keyboard.strokeGestureSensitivity.setValue(StrokeGestureSensitivityLevel.HIGH)
+        val movement = movementBetweenThresholds(f)
+        f.send(MotionEvent.ACTION_DOWN)
+        f.send(MotionEvent.ACTION_UP, movement, 300)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
+        f.keys.clear()
+        f.send(MotionEvent.ACTION_DOWN)
+        f.send(MotionEvent.ACTION_CANCEL, time = 5)
+        f.send(MotionEvent.ACTION_UP, movement, 20)
+        assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
+        assertTrue(f.strokes.isEmpty())
     }
 
     @Test fun shortTapAndLongHoldStayWithKeys() = fixture { f ->

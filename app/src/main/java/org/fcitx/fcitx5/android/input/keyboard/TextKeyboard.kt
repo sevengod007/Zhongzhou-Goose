@@ -1461,7 +1461,7 @@ class TextKeyboard private constructor(
 
     private var capsState: CapsState = CapsState.None
 
-    private fun isDisplayCapsOn(): Boolean {
+    internal fun isDisplayCapsOn(): Boolean {
         return capsState != CapsState.None || isSimulatedCapsLockOn()
     }
 
