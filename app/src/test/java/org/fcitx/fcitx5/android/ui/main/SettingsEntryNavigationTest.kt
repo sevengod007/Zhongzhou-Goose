@@ -2,7 +2,11 @@
 package org.fcitx.fcitx5.android.ui.main
 
 import android.content.Intent
+import android.content.SharedPreferences
+import android.os.Build
 import android.os.Looper
+import android.os.UserManager
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.menu.MenuItemImpl
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.fragment.findNavController
@@ -10,6 +14,8 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.PreferenceGroup
+import androidx.preference.PreferenceManager
+import androidx.preference.SwitchPreferenceCompat
 import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +29,7 @@ import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.ui.main.settings.DialogSeekBarPreference
+import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivityLevel
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.AdvancedSettingsFragment
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.DataBackupFragment
@@ -47,14 +53,45 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [23, 35], application = FcitxApplication::class,
     shadows = [EditorApplicationShadow::class, FcitxDaemonTestShadow::class])
 class SettingsEntryNavigationTest {
-    @Before fun prepareDaemon() { FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate()) }
-    @After fun resetDaemon() { FcitxDaemonTestShadow.reset() }
+    private var originalAppPrefs: AppPrefs? = null
+    private lateinit var navigationStorage: SharedPreferences
+
+    @Before fun prepareDaemon() {
+        val application = RuntimeEnvironment.getApplication<FcitxApplication>()
+        originalAppPrefs = AppPrefs.getInstance()
+        // The editor shadow binds AppPrefs to editor-test, but real preference widgets use the
+        // default file. Rebind only this test to the same storage used by PreferenceManager.
+        val storageContext = if (Build.VERSION.SDK_INT >= 24 &&
+            !application.getSystemService(UserManager::class.java).isUserUnlocked) {
+            application.createDeviceProtectedStorageContext()
+        } else application
+        navigationStorage = PreferenceManager.getDefaultSharedPreferences(storageContext)
+        ReflectionHelpers.setStaticField(AppPrefs::class.java, "instance", null)
+        AppPrefs.init(navigationStorage)
+        FcitxDaemonTestShadow.install(SettingsNavigationDaemonDelegate())
+    }
+
+    @After fun resetDaemon() {
+        try {
+            if (::navigationStorage.isInitialized) {
+                val current = AppPrefs.getInstance()
+                val listener = ReflectionHelpers.getField<SharedPreferences.OnSharedPreferenceChangeListener>(
+                    current, "onSharedPreferenceChangeListener")
+                navigationStorage.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        } finally {
+            originalAppPrefs?.let { ReflectionHelpers.setStaticField(AppPrefs::class.java, "instance", it) }
+            FcitxDaemonTestShadow.reset()
+        }
+    }
 
     private fun page(block: (MainActivity, () -> PreferenceFragmentCompat) -> Unit) {
         // STARTED is enough to navigate; About's foreground release check is outside this test.
@@ -76,28 +113,91 @@ class SettingsEntryNavigationTest {
             runCatching { group.find(title) }.getOrNull()
         } ?: error("Missing preference: $title")
 
-    @Test fun behaviorPagePlacesSensitivityDirectlyBelowTheStrokeSwitchWithAnExplanation() = page { activity, current ->
+    @Test fun behaviorPagePlacesSensitivityDirectlyBelowTheStrokeSwitchWithThreeChoices() = page { activity, current ->
         val preferences = AppPrefs.getInstance().keyboard
         val oldEnabled = preferences.strokeGestureEnabled.getValue()
         val oldSensitivity = preferences.strokeGestureSensitivity.getValue()
         try {
             preferences.strokeGestureEnabled.setValue(true)
-            preferences.strokeGestureSensitivity.setValue(64)
+            preferences.strokeGestureSensitivity.setValue(StrokeGestureSensitivityLevel.HIGH)
             val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
             host.navController.navigate(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_BEHAVIOR))
             val behavior = current() as KeyboardGroupFragment
             val entries = behavior.preferenceScreen.entries()
             val switchIndex = entries.indexOfFirst { it.key == preferences.strokeGestureEnabled.key }
             assertTrue(switchIndex >= 0)
-            val sensitivity = entries[switchIndex + 1] as DialogSeekBarPreference
+            val sensitivity = entries[switchIndex + 1] as ListPreference
             assertEquals(preferences.strokeGestureSensitivity.key, sensitivity.key)
+            assertSame(preferences.strokeGestureSensitivity.sharedPreferences, sensitivity.sharedPreferences)
+            assertEquals(listOf("低", "中", "高"), sensitivity.entries.toList())
+            assertEquals(listOf("LOW", "MEDIUM", "HIGH"), sensitivity.entryValues.toList())
+            assertEquals(StrokeGestureSensitivityLevel.HIGH, preferences.strokeGestureSensitivity.getValue())
+            assertEquals("HIGH", requireNotNull(sensitivity.sharedPreferences)
+                .getString(preferences.strokeGestureSensitivity.key, null))
             assertTrue(sensitivity.isEnabled)
-            assertEquals(0, sensitivity.min)
-            assertEquals(100, sensitivity.max)
             val explanation = activity.getString(R.string.stroke_gesture_sensitivity_summary)
-            assertEquals(explanation, sensitivity.dialogMessage)
-            assertTrue(sensitivity.summary.toString().contains("64"))
-            assertTrue(sensitivity.summary.toString().contains(explanation))
+            assertNull(sensitivity.dialogMessage)
+            assertEquals("高\n$explanation", sensitivity.summary.toString())
+            assertEquals("高", sensitivity.summary.toString().substringBefore('\n'))
+        } finally {
+            preferences.strokeGestureEnabled.setValue(oldEnabled)
+            preferences.strokeGestureSensitivity.setValue(oldSensitivity)
+        }
+    }
+
+    @Test fun sensitivityListDialogWritesThroughAndReopenedPageKeepsValueAfterToggling() = page { activity, current ->
+        val preferences = AppPrefs.getInstance().keyboard
+        val oldEnabled = preferences.strokeGestureEnabled.getValue()
+        val oldSensitivity = preferences.strokeGestureSensitivity.getValue()
+        val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+        fun openBehavior(): KeyboardGroupFragment {
+            host.navController.navigate(SettingsRoute.KeyboardGroup(KeyboardGroupFragment.GROUP_BEHAVIOR))
+            return current() as KeyboardGroupFragment
+        }
+        try {
+            preferences.strokeGestureEnabled.setValue(true)
+            preferences.strokeGestureSensitivity.setValue(StrokeGestureSensitivityLevel.MEDIUM)
+            val behavior = openBehavior()
+            val sensitivity = requireNotNull(behavior.findPreference<ListPreference>(preferences.strokeGestureSensitivity.key))
+            assertSame(preferences.strokeGestureSensitivity.sharedPreferences, sensitivity.sharedPreferences)
+            sensitivity.performClick()
+            val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+            try {
+                assertNull(dialog.message)
+                assertEquals(1, dialog.listView.checkedItemPosition)
+                dialog.listView.performItemClick(null, 0, 0L)
+                shadowOf(Looper.getMainLooper()).idle()
+            } finally { dialog.dismiss() }
+            assertEquals(StrokeGestureSensitivityLevel.LOW, preferences.strokeGestureSensitivity.getValue())
+            assertEquals("LOW", requireNotNull(sensitivity.sharedPreferences)
+                .getString(preferences.strokeGestureSensitivity.key, null))
+            assertEquals("LOW", sensitivity.value)
+            assertEquals("低\n${activity.getString(R.string.stroke_gesture_sensitivity_summary)}", sensitivity.summary.toString())
+
+            val switch = requireNotNull(behavior.findPreference<SwitchPreferenceCompat>(preferences.strokeGestureEnabled.key))
+            switch.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(preferences.strokeGestureEnabled.getValue())
+            assertFalse(sensitivity.isEnabled)
+            assertEquals(StrokeGestureSensitivityLevel.LOW, preferences.strokeGestureSensitivity.getValue())
+            switch.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(preferences.strokeGestureEnabled.getValue())
+            assertTrue(sensitivity.isEnabled)
+            assertEquals(StrokeGestureSensitivityLevel.LOW, preferences.strokeGestureSensitivity.getValue())
+
+            assertTrue(host.navController.popBackStack())
+            current()
+            val reopened = requireNotNull(openBehavior()
+                .findPreference<ListPreference>(preferences.strokeGestureSensitivity.key))
+            assertNotSame(sensitivity, reopened)
+            assertSame(preferences.strokeGestureSensitivity.sharedPreferences, reopened.sharedPreferences)
+            assertEquals(StrokeGestureSensitivityLevel.LOW, preferences.strokeGestureSensitivity.getValue())
+            assertEquals("LOW", requireNotNull(reopened.sharedPreferences)
+                .getString(preferences.strokeGestureSensitivity.key, null))
+            assertEquals("LOW", reopened.value)
+            assertEquals("低\n${activity.getString(R.string.stroke_gesture_sensitivity_summary)}", reopened.summary.toString())
+            assertTrue(reopened.isEnabled)
         } finally {
             preferences.strokeGestureEnabled.setValue(oldEnabled)
             preferences.strokeGestureSensitivity.setValue(oldSensitivity)

@@ -72,8 +72,8 @@ class StrokeGestureInputTest {
     private fun movementBetweenThresholds(f: Fixture): Float {
         val density = f.keyboard.resources.displayMetrics.density
         val slop = android.view.ViewConfiguration.get(f.keyboard.context).scaledTouchSlop.toFloat()
-        val low = StrokeGestureSensitivity.thresholdPx(0, density, slop)
-        val high = StrokeGestureSensitivity.thresholdPx(100, density, slop)
+        val low = StrokeGestureSensitivity.thresholdPx(StrokeGestureSensitivityLevel.LOW, density, slop)
+        val high = StrokeGestureSensitivity.thresholdPx(StrokeGestureSensitivityLevel.HIGH, density, slop)
         assertTrue("Fixture must expose different low/high thresholds", low > high)
         return (low + high) / 2f
     }
@@ -81,13 +81,13 @@ class StrokeGestureInputTest {
     @Test fun sensitivityPreferenceChangesTakeoverForTheSameMovement() = fixture { f ->
         val preference = AppPrefs.getInstance().keyboard.strokeGestureSensitivity
         val movement = movementBetweenThresholds(f)
-        preference.setValue(0)
+        preference.setValue(StrokeGestureSensitivityLevel.LOW)
         f.send(MotionEvent.ACTION_DOWN)
         f.send(MotionEvent.ACTION_UP, movement, 20)
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
         assertTrue(f.strokes.isEmpty())
         f.keys.clear()
-        preference.setValue(100)
+        preference.setValue(StrokeGestureSensitivityLevel.HIGH)
         f.send(MotionEvent.ACTION_DOWN)
         f.send(MotionEvent.ACTION_UP, movement, 20)
         f.send(MotionEvent.ACTION_UP, movement, 21)
@@ -98,15 +98,15 @@ class StrokeGestureInputTest {
     @Test fun sensitivityIsSnapshottedAtDownAndChangesOnlyTheNextGesture() = fixture { f ->
         val preference = AppPrefs.getInstance().keyboard.strokeGestureSensitivity
         val movement = movementBetweenThresholds(f)
-        preference.setValue(0)
+        preference.setValue(StrokeGestureSensitivityLevel.LOW)
         f.send(MotionEvent.ACTION_DOWN)
-        preference.setValue(100)
+        preference.setValue(StrokeGestureSensitivityLevel.HIGH)
         f.send(MotionEvent.ACTION_UP, movement, 20)
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
         assertTrue(f.strokes.isEmpty())
         f.keys.clear()
         f.send(MotionEvent.ACTION_DOWN)
-        preference.setValue(0)
+        preference.setValue(StrokeGestureSensitivityLevel.LOW)
         f.send(MotionEvent.ACTION_UP, movement, 20)
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL), f.keys)
         assertEquals(1, f.strokes.size)
@@ -118,7 +118,7 @@ class StrokeGestureInputTest {
     }
 
     @Test fun highestSensitivityStillPreservesLongPressAndPreCaptureCancel() = fixture { f ->
-        AppPrefs.getInstance().keyboard.strokeGestureSensitivity.setValue(100)
+        AppPrefs.getInstance().keyboard.strokeGestureSensitivity.setValue(StrokeGestureSensitivityLevel.HIGH)
         val movement = movementBetweenThresholds(f)
         f.send(MotionEvent.ACTION_DOWN)
         f.send(MotionEvent.ACTION_UP, movement, 300)

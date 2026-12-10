@@ -14,9 +14,9 @@ import android.net.Uri
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
+import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceScreen
-import androidx.preference.ListPreference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,7 +28,6 @@ import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.keyboard.NumericLayoutResolver
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.ui.main.MainViewModel
-import org.fcitx.fcitx5.android.ui.main.settings.DialogSeekBarPreference
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupAction
 import org.fcitx.fcitx5.android.ui.main.settings.group.SettingsGroupSpecs
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutDataManager
@@ -79,10 +78,10 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
         toRemove.forEach { screen.removePreference(it) }
 
         if (group == GROUP_BEHAVIOR) {
-            screen.findPreference<DialogSeekBarPreference>("stroke_gesture_sensitivity")?.apply {
-                setDialogMessage(R.string.stroke_gesture_sensitivity_summary)
-                summaryProvider = Preference.SummaryProvider<DialogSeekBarPreference> { preference ->
-                    "${DialogSeekBarPreference.SimpleSummaryProvider.provideSummary(preference)}\n" +
+            screen.findPreference<ListPreference>("stroke_gesture_sensitivity")?.apply {
+                // Keep the explanation in the summary; a dialog message can hide list choices.
+                summaryProvider = Preference.SummaryProvider<ListPreference> { preference ->
+                    "${ListPreference.SimpleSummaryProvider.getInstance().provideSummary(preference)}\n" +
                         getString(R.string.stroke_gesture_sensitivity_summary)
                 }
             }
