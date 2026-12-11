@@ -27,10 +27,10 @@ class StrokeGestureSensitivityPreferenceTest {
 
     @Before fun clearStorage() { assertTrue(storage.edit().clear().commit()) }
 
-    @Test fun freshInstallPreservesOptInAndUsesHighDefaultWithoutWritingIt() {
+    @Test fun freshInstallPreservesOptInAndUsesMiddleDefaultWithoutWritingIt() {
         val prefs = AppPrefs(storage).keyboard
         assertFalse(prefs.strokeGestureEnabled.getValue())
-        assertEquals(StrokeGestureSensitivityLevel.HIGH, prefs.strokeGestureSensitivity.getValue())
+        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, prefs.strokeGestureSensitivity.getValue())
         assertFalse(storage.contains(key))
         assertEquals(50f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
     }
@@ -42,7 +42,7 @@ class StrokeGestureSensitivityPreferenceTest {
         val sensitivity = ui[switchIndex + 1] as ManagedPreferenceUi.StringList<*>
         assertEquals(key, sensitivity.key)
         assertEquals(R.string.stroke_gesture_sensitivity, sensitivity.title)
-        assertEquals(StrokeGestureSensitivityLevel.HIGH, sensitivity.defaultValue)
+        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, sensitivity.defaultValue)
         assertEquals(StrokeGestureSensitivityLevel.values().toList(), sensitivity.entryValues)
         assertEquals(listOf(R.string.stroke_gesture_sensitivity_low,
             R.string.stroke_gesture_sensitivity_medium, R.string.stroke_gesture_sensitivity_high), sensitivity.entryLabels)
@@ -70,12 +70,12 @@ class StrokeGestureSensitivityPreferenceTest {
         }
     }
 
-    @Test fun invalidStoredValueFallsBackToTheHighLevel() {
+    @Test fun invalidStoredValueFallsBackToTheMiddleLevel() {
         val prefs = AppPrefs(storage).keyboard
         assertTrue(storage.edit().putString(key, "invalid").commit())
-        assertEquals(StrokeGestureSensitivityLevel.HIGH, prefs.strokeGestureSensitivity.getValue())
+        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, prefs.strokeGestureSensitivity.getValue())
         assertTrue(storage.edit().putBoolean(key, true).commit())
-        assertEquals(StrokeGestureSensitivityLevel.HIGH, prefs.strokeGestureSensitivity.getValue())
+        assertEquals(StrokeGestureSensitivityLevel.MEDIUM, prefs.strokeGestureSensitivity.getValue())
         assertEquals(50f, StrokeGestureSensitivity.thresholdPx(prefs.strokeGestureSensitivity.getValue(), 1f, 8f), 0f)
     }
 
@@ -121,11 +121,61 @@ class StrokeGestureSensitivityPreferenceTest {
         assertTrue(storage.edit().putInt("app_prefs_migration_version", 2).commit())
         org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
         assertFalse(storage.contains(key))
-        assertEquals(StrokeGestureSensitivityLevel.HIGH,
+        assertEquals(StrokeGestureSensitivityLevel.MEDIUM,
             AppPrefs(storage).keyboard.strokeGestureSensitivity.getValue())
         assertTrue(storage.edit().putString(key, "LOW").commit())
         org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
         assertEquals("LOW", storage.getString(key, null))
+    }
+
+    @Test fun restoredSliderValueIsRepairedRegardlessOfMigrationVersion() {
+        val cases = listOf(
+            0 to StrokeGestureSensitivityLevel.LOW,
+            33 to StrokeGestureSensitivityLevel.LOW,
+            50 to StrokeGestureSensitivityLevel.MEDIUM,
+            66 to StrokeGestureSensitivityLevel.MEDIUM,
+            67 to StrokeGestureSensitivityLevel.HIGH,
+            100 to StrokeGestureSensitivityLevel.HIGH
+        )
+        for (version in listOf(3, 4)) {
+            for ((legacyValue, level) in cases) {
+                assertTrue(storage.edit().clear()
+                    .putInt("app_prefs_migration_version", version).putInt(key, legacyValue).commit())
+                org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
+                assertEquals(level.name, storage.getString(key, null))
+                assertEquals(level, AppPrefs(storage).keyboard.strokeGestureSensitivity.getValue())
+                assertEquals(version, storage.getInt("app_prefs_migration_version", 0))
+            }
+        }
+    }
+
+    @Test fun unsupportedValuesAreRepairedToMiddleBeforeTheSettingsWidgetReadsAString() {
+        for (version in listOf(2, 3, 4)) {
+            assertTrue(storage.edit().clear()
+                .putInt("app_prefs_migration_version", version).putBoolean(key, true).commit())
+            org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
+            assertEquals("MEDIUM", storage.getString(key, null))
+            assertEquals(maxOf(3, version), storage.getInt("app_prefs_migration_version", 0))
+
+            assertTrue(storage.edit().putString(key, "invalid").commit())
+            org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
+            assertEquals("MEDIUM", storage.getString(key, null))
+        }
+    }
+
+    @Test fun repairPreservesEverySavedNamedTierAndDoesNotDowngradeMigrationVersion() {
+        for (version in listOf(3, 4)) {
+            for (level in StrokeGestureSensitivityLevel.entries) {
+                assertTrue(storage.edit().clear()
+                    .putInt("app_prefs_migration_version", version).putString(key, level.name)
+                    .putInt("keyboard_long_press_delay", 470).putBoolean("vivo_keypress_workaround", true).commit())
+                val before = storage.all.toMap()
+                org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
+                org.fcitx.fcitx5.android.data.prefs.AppPrefsMigration.apply(storage)
+                assertEquals(before, storage.all)
+                assertEquals(level, AppPrefs(storage).keyboard.strokeGestureSensitivity.getValue())
+            }
+        }
     }
 
     @Test fun searchEntryTargetsTheBehaviorPageAndExactPreference() {

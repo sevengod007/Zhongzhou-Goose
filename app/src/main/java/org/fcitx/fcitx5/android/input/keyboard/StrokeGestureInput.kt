@@ -97,14 +97,16 @@ internal class StrokeGestureInput(
                     pointer = event.getPointerId(0)
                     key = start
                     val preferences = AppPrefs.getInstance().keyboard
+                    val touchSlop = ViewConfiguration.get(keyboard.context).scaledTouchSlop.toFloat()
                     // Snapshot the preference at DOWN so a live change only affects the next gesture.
                     val threshold = StrokeGestureSensitivity.thresholdPx(
                         preferences.strokeGestureSensitivity.getValue(),
                         keyboard.resources.displayMetrics.density,
-                        ViewConfiguration.get(keyboard.context).scaledTouchSlop.toFloat()
+                        touchSlop
                     )
-                    tracker = StrokeGestureTracker(threshold, keyboard.dp(1.5f),
-                        preferences.longPressDelay.getValue().toLong()).also {
+                    tracker = StrokeGestureTracker(
+                        threshold, keyboard.dp(1.5f), preferences.longPressDelay.getValue().toLong(), touchSlop
+                    ).also {
                         it.begin(event.x, event.y, event.eventTime)
                     }
                 }

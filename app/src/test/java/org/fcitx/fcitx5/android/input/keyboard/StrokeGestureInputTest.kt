@@ -2,6 +2,7 @@
 package org.fcitx.fcitx5.android.input.keyboard
 
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.StrokeActionContext
 import org.fcitx.fcitx5.android.core.StrokeActionTarget
@@ -71,7 +72,7 @@ class StrokeGestureInputTest {
 
     private fun movementBetweenThresholds(f: Fixture): Float {
         val density = f.keyboard.resources.displayMetrics.density
-        val slop = android.view.ViewConfiguration.get(f.keyboard.context).scaledTouchSlop.toFloat()
+        val slop = ViewConfiguration.get(f.keyboard.context).scaledTouchSlop.toFloat()
         val low = StrokeGestureSensitivity.thresholdPx(StrokeGestureSensitivityLevel.LOW, density, slop)
         val high = StrokeGestureSensitivity.thresholdPx(StrokeGestureSensitivityLevel.HIGH, density, slop)
         assertTrue("Fixture must expose different low/high thresholds", low > high)
@@ -115,6 +116,25 @@ class StrokeGestureInputTest {
         f.send(MotionEvent.ACTION_UP, movement, 20)
         assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP), f.keys)
         assertEquals(1, f.strokes.size)
+    }
+
+    @Test fun earlyMovementCanReachEachStrokeDistanceAfterTheLongPressDeadline() = fixture { f ->
+        val slop = ViewConfiguration.get(f.keyboard.context).scaledTouchSlop.toFloat()
+        val density = f.keyboard.resources.displayMetrics.density
+        for (level in StrokeGestureSensitivityLevel.entries) {
+            AppPrefs.getInstance().keyboard.strokeGestureSensitivity.setValue(level)
+            val threshold = StrokeGestureSensitivity.thresholdPx(level, density, slop)
+            assertTrue(slop < threshold)
+            f.keys.clear()
+            f.strokes.clear()
+            f.send(MotionEvent.ACTION_DOWN)
+            f.send(MotionEvent.ACTION_MOVE, slop, 50)
+            f.send(MotionEvent.ACTION_MOVE, threshold - 1f, 310)
+            assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_MOVE), f.keys)
+            f.send(MotionEvent.ACTION_UP, threshold, 320)
+            assertEquals(MotionEvent.ACTION_CANCEL, f.keys.last())
+            assertEquals(listOf(StrokeActionTarget(f.state.context, StrokeOperation.HORIZONTAL)), f.strokes)
+        }
     }
 
     @Test fun highestSensitivityStillPreservesLongPressAndPreCaptureCancel() = fixture { f ->
