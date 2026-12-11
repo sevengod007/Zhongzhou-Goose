@@ -18,6 +18,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Looper
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -1210,11 +1211,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     // connection: the old editor might already have sent the same text.
     private enum class CommitRequestResult { NO_CONNECTION, REQUEST_ACCEPTED, REQUEST_REJECTED }
 
+    internal fun canShowTypingEffects(): Boolean =
+        Looper.myLooper() == Looper.getMainLooper() && isInputViewShown && editorSession.isActive &&
+            jsAppInputConnection == null &&
+            capabilityFlags.flags and (CapabilityFlag.PasswordOrSensitive.flag or CapabilityFlag.Disable.flag) == 0UL &&
+            !org.fcitx.fcitx5.android.FcitxApplication.getInstance().isDirectBootMode &&
+            !prefs.advanced.disableAnimation.getValue()
+
     private fun dispatchCommitText(text: String, cursor: Int): CommitRequestResult {
         jsAppInputConnection?.let {
             return if (it.commitText(text, 1)) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
         }
         val ic = currentInputConnection ?: return CommitRequestResult.NO_CONNECTION
+        val effectEditor = if (text.isNotEmpty() && ThemeManager.prefs.landedEffectEnabled.getValue() &&
+            canShowTypingEffects()) editorSession.capture() else null
         var accepted = false
         // when composing text equals commit content, finish composing text as-is
         if (composing.isNotEmpty() && composingText.toString() == text) {
@@ -1228,24 +1238,27 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 }
                 accepted = ic.finishComposingText()
             }
-            return if (accepted) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
-        }
-        // committed text should replace composing (if any), replace selected range (if any),
-        // or simply prepend before cursor
-        val start = if (composing.isEmpty()) selection.latest.start else composing.start
-        resetComposingState()
-        if (cursor == -1) {
-            selection.predict(start + text.length)
-            accepted = ic.commitText(text, 1)
         } else {
-            val target = start + cursor
-            selection.predict(target)
-            ic.withBatchEdit {
-                accepted = commitText(text, 1)
-                setSelection(target, target)
+            // Replace composing text or the selection, or insert at the cursor.
+            val start = if (composing.isEmpty()) selection.latest.start else composing.start
+            resetComposingState()
+            if (cursor == -1) {
+                selection.predict(start + text.length)
+                accepted = ic.commitText(text, 1)
+            } else {
+                val target = start + cursor
+                selection.predict(target)
+                ic.withBatchEdit {
+                    accepted = commitText(text, 1)
+                    setSelection(target, target)
+                }
             }
         }
-        return if (accepted) CommitRequestResult.REQUEST_ACCEPTED else CommitRequestResult.REQUEST_REJECTED
+        if (!accepted) return CommitRequestResult.REQUEST_REJECTED
+        if (effectEditor?.isCurrent() == true && ic === applicationInputConnection && canShowTypingEffects()) {
+            inputView?.showLandedEffect(text)
+        }
+        return CommitRequestResult.REQUEST_ACCEPTED
     }
 
     fun setVoiceComposingText(text: String) {
@@ -1479,6 +1492,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onWindowHidden() {
+        inputView?.clearTypingEffects()
         FcitxDaemon.setKeyboardWindowVisible(false)
         super.onWindowHidden()
     }
@@ -1799,13 +1813,15 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     /** Match AlphabetKey in ordinary text editors for an unmodified letter macro tap. */
-    internal fun useVirtualLetterForMacroTap(): Boolean {
+    internal fun useVirtualLetterForMacroTap(allowCaseLocks: Boolean = false): Boolean {
         if (!editorSession.isActive || jsAppInputConnection != null || currentInputConnection == null) return false
         val inputType = currentInputEditorInfo?.inputType ?: return false
         val textEditorMask = InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        val meta = simulatedMetaState(KeyEvent.KEYCODE_A)
+        val modifiers = if (allowCaseLocks) meta and KeyEvent.META_CAPS_LOCK_ON.inv() else meta
         return inputType and textEditorMask == InputType.TYPE_CLASS_TEXT &&
             !macroInput.hasPressedKeys && !stickyModifiers.hasActiveModifiers &&
-            !virtualShiftLockOn && simulatedMetaState(KeyEvent.KEYCODE_A) == 0
+            (allowCaseLocks || !virtualShiftLockOn) && modifiers == 0
     }
 
     /** Match the built-in keypad for plain KP digit taps in number/phone editors. */
@@ -1826,6 +1842,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         action: Int,
         fromMacro: Boolean = false,
         virtualMacroKey: Boolean = false,
+        implicitLetterShift: Boolean = false,
     ) {
         val eventTime = SystemClock.uptimeMillis()
         if (action == KeyEvent.ACTION_DOWN) {
@@ -1840,7 +1857,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         } else if (action == KeyEvent.ACTION_UP) {
             updateSimulatedModifierCount(keyCode, action)
         }
-        val metaState = simulatedMetaState(keyCode)
+        val metaState = simulatedMetaState(keyCode) or (if (implicitLetterShift) KeyEvent.META_SHIFT_ON else 0)
         // Use InputDevice.SOURCE_KEYBOARD so the system uses the physical keyboard KeyCharacterMap
         // This makes function keys (F1-F12) return unicodeChar = 0 and follow the keyCodeToSym path
         val event = KeyEvent(
@@ -1894,6 +1911,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         editor: EditorSessionTracker.Token,
         cancelled: Boolean,
         virtualMacroKey: Boolean = false,
+        implicitLetterShift: Boolean = false,
     ) {
         val current = editor.isCurrent()
         if (cancelled || !current) {
@@ -1904,7 +1922,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             } else if (keyCode == KeyEvent.KEYCODE_NUM_LOCK) simulatedNumLockPressed = false
         }
         if (current) {
-            sendSimulatedKeyEvent(keyCode, scanCode, KeyEvent.ACTION_UP, fromMacro = true, virtualMacroKey = virtualMacroKey)
+            sendSimulatedKeyEvent(keyCode, scanCode, KeyEvent.ACTION_UP, fromMacro = true,
+                virtualMacroKey = virtualMacroKey, implicitLetterShift = implicitLetterShift)
         } else {
             updateSimulatedModifierCount(keyCode, KeyEvent.ACTION_UP)
         }
@@ -2061,6 +2080,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
         inputView?.onEditorInputSessionStarting()
+        inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         jsAppDismiss?.invoke()
         anchorPosition.fill(0f)
@@ -2454,6 +2474,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
+        inputView?.clearTypingEffects()
         statisticsStore?.endSession()
         Timber.d("onFinishInputView: finishingInput=$finishingInput")
         stickyModifiers.cancelAll()
@@ -2480,6 +2501,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onFinishInput() {
+        inputView?.clearTypingEffects()
         jsAppDismiss?.invoke()
         editorSession.end()
         endEditorWork()
@@ -2538,7 +2560,10 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     internal var jsAppInputConnection: android.view.inputmethod.InputConnection? = null
         set(value) {
-            if (field !== value) statisticsStore?.endSession()
+            if (field !== value) {
+                statisticsStore?.endSession()
+                inputView?.clearTypingEffects()
+            }
             field = value
         }
     internal var jsAppDismiss: (() -> Unit)? = null

@@ -20,7 +20,6 @@ import android.view.inputmethod.InlineSuggestionsResponse
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.FrameLayout
 import android.widget.Toast
-import android.widget.ViewAnimator
 import android.widget.inline.InlineContentView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
@@ -880,26 +879,28 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private fun switchUiByState(state: KawaiiBarStateMachine.State) {
         val index = state.ordinal
-        if (view.displayedChild == index) return
-        if (
-            view.displayedChild == KawaiiBarStateMachine.State.Idle.ordinal &&
-            state == KawaiiBarStateMachine.State.Title
-        ) {
-            // An extended window replaces IdleUi immediately. End its unbounded button
-            // ripples before the title bar is drawn in the same region.
-            idleUi.clearTransientPressState()
-        }
-        val new = view.getChildAt(index)
-        if (new != titleUi.root) {
+        if (pages.displayedChild == index) return
+        val from = KawaiiBarStateMachine.State.entries[pages.displayedChild]
+        if (from == KawaiiBarStateMachine.State.Idle) idleUi.clearTransientPressState()
+        if (state != KawaiiBarStateMachine.State.Title) {
             titleUi.setReturnButtonOnClickListener { }
             titleUi.setTitle("")
             titleUi.removeExtension()
         }
-        view.displayedChild = index
+        val prefs = AppPrefs.getInstance()
+        val slideFrom = when {
+            prefs.advanced.disableAnimation.getValue() || !prefs.keyboard.toolbarCandidateAnimation.getValue() -> 0
+            from == KawaiiBarStateMachine.State.Idle && state == KawaiiBarStateMachine.State.Candidate -> -1
+            from == KawaiiBarStateMachine.State.Candidate && state == KawaiiBarStateMachine.State.Idle -> 1
+            else -> 0
+        }
+        pages.showPage(index, slideFrom)
     }
 
-    override val view by lazy {
-        ViewAnimator(context).apply {
+    override val view: FrameLayout get() = pages
+
+    private val pages by lazy {
+        KawaiiBarPages(context).apply {
             isFocusable = false
             isFocusableInTouchMode = false
             descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
@@ -907,11 +908,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             add(idleUi.root, lParams(matchParent, matchParent))
             add(candidateUi.root, lParams(matchParent, matchParent))
             add(titleUi.root, lParams(matchParent, matchParent))
-            // 三个页面各自持有按尺寸算好的固定值，构建完成后按当前偏好统一重放一次，
-            // 保证「工具栏大小」在第一次显示时就生效（而不是等设置页动过才生效）。
-            //
-            // 这里**不能**调 [refreshButtonsLayout]：它内部会读 `view`，而 `view` 的 lazy
-            // 初始化此刻还没返回（同一线程可重入），会无限递归。直接操作用 `this`。
+            showPage(KawaiiBarStateMachine.State.Idle.ordinal)
+            // Replay the current toolbar size without re-entering the lazy view initializer.
             applyToolbarScaleToPages()
             requestLayout()
         }
