@@ -51,7 +51,7 @@ class StrokeGestureSensitivityTest {
 
     @Test fun lowSensitivityCapturesAt75DpButNotBelow() {
         for (density in listOf(0.75f, 1f, 2f, 3.5f)) {
-            val low = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.LOW, density), 1.5f * density, 300)
+            val low = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.LOW, density), 1.5f * density, 300, touchSlop = 8f * density)
             low.begin(0f, 0f, 0)
             low.move(74f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.PENDING, low.stage)
@@ -92,7 +92,7 @@ class StrokeGestureSensitivityTest {
 
     @Test fun highAndMediumCaptureAtTheirNewBoundariesButNotBelowThem() {
         for (density in listOf(0.75f, 1f, 2f, 3.5f)) {
-            val high = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.HIGH, density, 8f * density), 1.5f * density, 300)
+            val high = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.HIGH, density, 8f * density), 1.5f * density, 300, touchSlop = 8f * density)
             high.begin(0f, 0f, 0)
             high.move(24f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.PENDING, high.stage)
@@ -102,7 +102,7 @@ class StrokeGestureSensitivityTest {
             assertEquals(StrokeGestureTracker.Stage.CAPTURED, high.stage)
             assertEquals('h', high.finish())
 
-            val medium = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.MEDIUM, density, 8f * density), 1.5f * density, 300)
+            val medium = StrokeGestureTracker(threshold(StrokeGestureSensitivityLevel.MEDIUM, density, 8f * density), 1.5f * density, 300, touchSlop = 8f * density)
             medium.begin(0f, 0f, 0)
             medium.move(49f * density, 0f, 20, finalPoint = true)
             assertEquals(StrokeGestureTracker.Stage.PENDING, medium.stage)
@@ -132,6 +132,44 @@ class StrokeGestureSensitivityTest {
         }
     }
 
+    @Test fun timelyAxisMovementLetsEveryTierReachItsUnchangedDistanceAfterTheDeadline() {
+        for (density in listOf(0.75f, 1f, 2f, 3.5f)) {
+            val slop = 8f * density
+            for (level in StrokeGestureSensitivityLevel.entries) {
+                val distance = threshold(level, density, slop)
+                val t = StrokeGestureTracker(distance, 1.5f * density, 300, touchSlop = slop)
+                t.begin(0f, 0f, 0)
+                t.move(slop, 0f, 299)
+                assertEquals(StrokeGestureTracker.Stage.PENDING, t.stage)
+                t.move(distance - density, 0f, 310)
+                assertEquals(StrokeGestureTracker.Stage.PENDING, t.stage)
+                t.move(distance, 0f, 320, finalPoint = true)
+                assertEquals(StrokeGestureTracker.Stage.CAPTURED, t.stage)
+                assertEquals('h', t.finish())
+            }
+        }
+    }
+
+    @Test fun subSlopJitterOrLateMovementCannotAcquireSlowDragEligibility() {
+        for (level in StrokeGestureSensitivityLevel.entries) {
+            val distance = threshold(level, slop = 8f)
+            for (firstMoveTime in listOf(300L, 301L)) {
+                val t = tracker(level)
+                t.begin(0f, 0f, 0)
+                t.move(8f, 0f, firstMoveTime)
+                assertEquals(StrokeGestureTracker.Stage.PASSTHROUGH, t.stage)
+                t.move(distance, 0f, 320, finalPoint = true)
+                assertNull(t.finish())
+            }
+            val t = tracker(level)
+            t.begin(0f, 0f, 0)
+            t.move(7f, 7f, 299) // Radial distance exceeds 8px, but neither axis clears slop.
+            t.move(distance, 0f, 300, finalPoint = true)
+            assertEquals(StrokeGestureTracker.Stage.PASSTHROUGH, t.stage)
+            assertNull(t.finish())
+        }
+    }
+
     private fun threshold(
         level: StrokeGestureSensitivityLevel,
         density: Float = 1f,
@@ -139,5 +177,5 @@ class StrokeGestureSensitivityTest {
     ) = StrokeGestureSensitivity.thresholdPx(level, density, slop)
 
     private fun tracker(level: StrokeGestureSensitivityLevel) =
-        StrokeGestureTracker(threshold(level, slop = 8f), 1.5f, 300)
+        StrokeGestureTracker(threshold(level, slop = 8f), 1.5f, 300, touchSlop = 8f)
 }

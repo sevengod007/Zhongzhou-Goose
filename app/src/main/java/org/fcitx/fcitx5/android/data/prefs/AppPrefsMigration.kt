@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.data.prefs
 import android.content.SharedPreferences
 import androidx.core.content.edit
 import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivity
+import org.fcitx.fcitx5.android.input.keyboard.StrokeGestureSensitivityLevel
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import timber.log.Timber
 
@@ -19,28 +20,32 @@ object AppPrefsMigration {
 
     fun apply(sharedPreferences: SharedPreferences) {
         val version = sharedPreferences.getInt(MIGRATION_VERSION_KEY, 0)
-        if (version >= STROKE_SENSITIVITY_MIGRATION_VERSION) {
-            return
-        }
+        val sensitivity = sensitivityToRepair(sharedPreferences)
+        if (version >= STROKE_SENSITIVITY_MIGRATION_VERSION && sensitivity == null) return
 
-        val legacySensitivity = if (sharedPreferences.contains(STROKE_SENSITIVITY_KEY)) {
-            sharedPreferences.all[STROKE_SENSITIVITY_KEY] as? Int
-        } else null
         sharedPreferences.edit(commit = true) {
             if (version < KEYPRESS_WORKAROUND_MIGRATION_VERSION) {
                 val enabled = DeviceUtil.isVivoOriginOS || DeviceUtil.isMIUI
                 putBoolean("vivo_keypress_workaround", enabled)
             }
-            if (legacySensitivity != null) {
-                putString(
-                    STROKE_SENSITIVITY_KEY,
-                    StrokeGestureSensitivity.fromLegacyValue(legacySensitivity).name
-                )
+            if (sensitivity != null) putString(STROKE_SENSITIVITY_KEY, sensitivity.name)
+            if (version < STROKE_SENSITIVITY_MIGRATION_VERSION) {
+                putInt(MIGRATION_VERSION_KEY, STROKE_SENSITIVITY_MIGRATION_VERSION)
             }
-            putInt(MIGRATION_VERSION_KEY, STROKE_SENSITIVITY_MIGRATION_VERSION)
         }
-        if (legacySensitivity != null) {
-            Timber.i("Migrated stroke gesture sensitivity=$legacySensitivity to named level")
+        if (sensitivity != null) Timber.i("Migrated stroke gesture sensitivity to ${sensitivity.name}")
+    }
+
+    // A slider build or a restored backup can write the old type after migration has run.
+    private fun sensitivityToRepair(prefs: SharedPreferences): StrokeGestureSensitivityLevel? {
+        val name = try {
+            prefs.getString(STROKE_SENSITIVITY_KEY, null) ?: return null
+        } catch (_: ClassCastException) {
+            val value = prefs.all[STROKE_SENSITIVITY_KEY]
+            return if (value is Int) StrokeGestureSensitivity.fromLegacyValue(value)
+            else StrokeGestureSensitivity.DEFAULT_VALUE
         }
+        return if (StrokeGestureSensitivityLevel.entries.any { it.name == name }) null
+        else StrokeGestureSensitivity.DEFAULT_VALUE
     }
 }
