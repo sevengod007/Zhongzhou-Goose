@@ -4,7 +4,6 @@ package org.fcitx.fcitx5.android.ui.main.update
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import android.view.inputmethod.InputMethodSubtype
 import androidx.preference.PreferenceManager
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -35,7 +34,7 @@ class FxBuildIdentityTest {
     @Test fun fxIdentityUsesItsOwnRepositoryAndKeepsUpstreamManualsSeparate() {
         assertEquals("io.github.sandyyur.zhongzhougoose.fx.debug", BuildConfig.APPLICATION_ID)
         assertEquals("中州鹅 FX", context.getString(R.string.direct_rime_app_name))
-        assertEquals("中州鹅 FX", context.getString(R.string.direct_rime_ime_name))
+        assertEquals("中州韵", context.getString(R.string.direct_rime_ime_name))
         assertEquals("中州鹅 FX", context.getString(R.string.app_name))
         assertEquals("https://github.com/sevengod007/Zhongzhou-Goose", Const.githubRepo)
         assertTrue(Const.sourceUrl.startsWith(Const.githubRepo + "/tree/"))
@@ -44,7 +43,7 @@ class FxBuildIdentityTest {
         assertFalse(BuildConfig.UPDATE_CHECKS_ENABLED)
     }
 
-    @Test fun pickerShowsRimeSubtypeAboveTheFxImeName() {
+    @Test fun imeMetadataMatchesUpstreamAndKeepsFxApplicationIdentity() {
         val android = "http://schemas.android.com/apk/res/android"
         val parser = context.resources.getXml(R.xml.input_method)
         try {
@@ -52,10 +51,10 @@ class FxBuildIdentityTest {
             assertEquals("subtype", parser.name)
             assertEquals("keyboard", parser.getAttributeValue(android, "imeSubtypeMode"))
             assertTrue(parser.getAttributeBooleanValue(android, "isAsciiCapable", false))
-            assertFalse(parser.getAttributeBooleanValue(android, "overridesImplicitlyEnabledSubtype", true))
-            assertEquals(R.string.direct_rime_picker_name, parser.getAttributeResourceValue(android, "label", 0))
+            assertTrue(parser.getAttributeBooleanValue(android, "overridesImplicitlyEnabledSubtype", false))
+            assertEquals(R.string.app_name, parser.getAttributeResourceValue(android, "label", 0))
         } finally { parser.close() }
-        assertEquals("中州韵", context.getString(R.string.direct_rime_picker_name))
+        assertEquals("中州韵", context.getString(R.string.direct_rime_ime_name))
         assertEquals("中州鹅 FX", context.getString(R.string.app_name))
         val service = context.packageManager.getServiceInfo(ComponentName(context,
             org.fcitx.fcitx5.android.input.FcitxInputMethodService::class.java), PackageManager.GET_META_DATA)
