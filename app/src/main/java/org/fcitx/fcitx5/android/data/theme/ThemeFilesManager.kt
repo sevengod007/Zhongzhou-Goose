@@ -2,6 +2,7 @@ package org.fcitx.fcitx5.android.data.theme
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
+import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.errorRuntime
@@ -50,13 +51,7 @@ object ThemeFilesManager {
      */
     private class ThemeArchiveRejectedException(message: String) : IllegalArgumentException(message)
 
-    private val themeRootDir: File by lazy {
-        File(appContext.getExternalFilesDir(null), "theme").also { it.mkdirs() }
-    }
-
-    private fun themeDir(): File {
-        return themeRootDir
-    }
+    private fun themeDir(): File = FcitxApplication.getInstance().themeFilesDirectory
 
     private fun themeFile(theme: Theme.Custom) = ThemeStoragePaths.json(themeDir(), theme.name)
 
@@ -168,8 +163,9 @@ object ThemeFilesManager {
     }
 
     @Synchronized
-    internal fun saveEditedTheme(theme: Theme.Custom, cropped: File?, source: File?): Theme.Custom {
+    internal fun saveEditedTheme(theme: Theme.Custom, cropped: File?, source: File?, requireNewName: Boolean = false): Theme.Custom {
         ThemeStoragePaths.requireName(theme.name)
+        require(!requireNewName || !themeFile(theme).exists()) { appContext.getString(R.string.theme_name_in_use, theme.name) }
         if (cropped == null || theme.backgroundImage == null) {
             saveThemeFiles(theme)
             return theme
@@ -820,6 +816,41 @@ object ThemeFilesManager {
         } finally {
             if (!published) directory.deleteRecursively()
         }
+    }
+
+    @Synchronized
+    internal fun duplicateThemePair(
+        lightSource: Theme.Custom,
+        darkSource: Theme.Custom,
+        name: String,
+        themes: List<Theme>,
+    ): List<Theme.Custom> {
+        val (lightName, darkName) = ThemeFamily.allocatePairNames(name, themes, installedThemeNames())
+        val light = duplicateTheme(lightSource, lightName, isDark = false)
+        return try {
+            listOf(light, duplicateTheme(darkSource, darkName, isDark = true))
+        } catch (error: Throwable) {
+            runCatching { deleteThemeFiles(light, themes.filterIsInstance<Theme.Custom>()) }
+                .onFailure(error::addSuppressed)
+            throw error
+        }
+    }
+
+    /** Called under the theme file lock so a reserved name stays free through publication. */
+    private fun duplicateTheme(
+        source: Theme.Custom,
+        newName: String,
+        isDark: Boolean,
+    ): Theme.Custom {
+        val root = themeDir()
+        require(!ThemeStoragePaths.json(root, newName).exists()) { "Theme name already exists: $newName" }
+        val surfaces = source.surfacePaths().distinct().associateWith { surfaceFile(it) }
+        surfaces.values.toSet().forEach(ThemeSurfaceImage::validate)
+        val background = source.backgroundImage
+        val cropped = background?.let { resolveImagePath(it.croppedFilePath, root.parentFile!!, root) }
+        val src = background?.let { resolveImagePath(it.srcFilePath, root.parentFile!!, root) }
+        val duplicated = source.copy(name = newName, isDark = isDark, pairedFrom = source.name)
+        return publishImportedTheme(duplicated, surfaces, cropped, src)
     }
 
 }

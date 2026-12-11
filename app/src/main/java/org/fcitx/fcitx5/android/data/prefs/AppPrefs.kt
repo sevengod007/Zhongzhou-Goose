@@ -392,6 +392,13 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             10
         )
 
+        val toolbarCandidateAnimation = switch(
+            R.string.toolbar_candidate_animation,
+            "toolbar_candidate_animation",
+            false,
+            summary = R.string.toolbar_candidate_animation_summary,
+        )
+
         // ===== Split keyboard settings =====
         // Note: Threshold and gap are managed exclusively via SplitKeyboardCalibrationActivity
         // They are stored in Keyboard category to trigger InputView refresh when changed
@@ -659,6 +666,40 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
 
         val candidateHighlightRadius =
             int(R.string.candidate_highlight_radius, "candidate_highlight_radius", 2, 0, 48, "dp")
+
+        val candidateJellyEnabled = switch(
+            R.string.candidate_jelly_enabled,
+            "candidate_jelly_enabled",
+            false,
+            R.string.candidate_jelly_enabled_summary
+        )
+
+        val candidateJellyMoveEnabled = switch(
+            R.string.candidate_jelly_move_enabled,
+            "candidate_jelly_move_enabled",
+            false,
+            R.string.candidate_jelly_move_enabled_summary
+        )
+
+        val candidateJellyStrength = int(
+            R.string.candidate_jelly_strength,
+            "candidate_jelly_strength",
+            100,
+            10,
+            200,
+            "%",
+            10
+        ) { candidateJellyEnabled.getValue() || candidateJellyMoveEnabled.getValue() }
+
+        val candidateJellyDuration = int(
+            R.string.candidate_jelly_duration,
+            "candidate_jelly_duration",
+            420,
+            150,
+            900,
+            "ms",
+            30
+        ) { candidateJellyEnabled.getValue() || candidateJellyMoveEnabled.getValue() }
 
         val itemPaddingVertical: ManagedPreference.PInt
         val itemPaddingHorizontal: ManagedPreference.PInt

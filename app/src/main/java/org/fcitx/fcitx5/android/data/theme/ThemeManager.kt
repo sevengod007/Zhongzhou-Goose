@@ -24,8 +24,10 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import org.fcitx.fcitx5.android.data.BundledPresets
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.FcitxApplication
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.input.config.ConfigProviders
 import org.fcitx.fcitx5.android.input.font.FontSets
@@ -108,7 +110,8 @@ object ThemeManager {
      * [ManagedThemePreference.getValue] 会静默回落到默认主题——用户会以为自己的主题被换掉了。
      * 主题列表刷新后把旧名迁到新名上，选择状态才不会失联。
      */
-    private val legacyThemeNames = mapOf("水彩（浅色）" to "水彩", "蓝狐狸" to "普蓝")
+    private val legacyThemeNames = mapOf("水彩（浅色）" to "水彩", "蓝狐狸" to "普蓝") +
+        BundledPresets.renamedCaramelThemes
 
     private fun migrateLegacyThemeNames() {
         legacyThemeNames.forEach { (oldName, newName) ->
@@ -469,10 +472,13 @@ object ThemeManager {
             require(theme.name != RANDOM_THEME_NAME) { "The random theme must be copied before saving" }
             withContext(NonCancellable) {
                 val previous = withContext(Dispatchers.Main.immediate) {
+                    require(oldName == theme.name || getTheme(theme.name) == null) {
+                        appContext.getString(R.string.theme_name_in_use, theme.name)
+                    }
                     customThemes.firstOrNull { it.name == (oldName ?: theme.name) }
                 }
                 val saved = withContext(Dispatchers.IO) {
-                    ThemeFilesManager.saveEditedTheme(theme, cropped, source)
+                    ThemeFilesManager.saveEditedTheme(theme, cropped, source, requireNewName = oldName != theme.name)
                 }
                 val retained = withContext(Dispatchers.Main.immediate) {
                     publishSavedTheme(saved)
@@ -501,10 +507,13 @@ object ThemeManager {
             }
         }
 
-    suspend fun deleteThemeFromEditor(name: String) = editorSaveMutex.withLock {
+    suspend fun deleteThemeFromEditor(name: String) = deleteThemeFromEditor(name, expected = null)
+
+    private suspend fun deleteThemeFromEditor(name: String, expected: Theme.Custom?) = editorSaveMutex.withLock {
         withContext(NonCancellable) {
             val theme = withContext(Dispatchers.Main.immediate) { customThemes.firstOrNull { it.name == name } }
-                ?: return@withContext
+            check(expected == null || theme == expected) { "皮肤已变更，请重新打开操作菜单" }
+            if (theme == null) return@withContext
             val retained = withContext(Dispatchers.Main.immediate) { customThemes.filter { it.name != name } }
             withContext(Dispatchers.IO) { ThemeFilesManager.deleteThemeFiles(theme, retained) }
             withContext(Dispatchers.Main.immediate) {
@@ -516,12 +525,17 @@ object ThemeManager {
         }
     }
 
-    suspend fun deleteCustomThemes(names: Set<String>): Map<String, Throwable> {
+    suspend fun deleteCustomThemes(names: Set<String>): Map<String, Throwable> = deleteCustomThemes(names, emptyMap())
+
+    private suspend fun deleteCustomThemes(
+        names: Set<String>,
+        expected: Map<String, Theme.Custom>,
+    ): Map<String, Throwable> {
         val failures = linkedMapOf<String, Throwable>()
         for (name in names) {
             if (name == RANDOM_THEME_NAME) continue
             try {
-                deleteThemeFromEditor(name)
+                deleteThemeFromEditor(name, expected[name])
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -549,8 +563,9 @@ object ThemeManager {
 
     fun getAllThemeFamilies(): List<ThemeFamily> = ThemeFamily.group(getAllThemes())
 
-    fun activeThemeFamily(): ThemeFamily =
-        ThemeFamily.findForTheme(getAllThemeFamilies(), activeTheme)
+    @JvmOverloads
+    fun activeThemeFamily(families: List<ThemeFamily> = getAllThemeFamilies()): ThemeFamily =
+        ThemeFamily.findForTheme(families, activeTheme)
             ?: ThemeFamily("default", DefaultTheme.name, DefaultTheme, null)
 
     fun setFixedAppearanceDark(dark: Boolean) {
@@ -573,11 +588,27 @@ object ThemeManager {
         }
     }
 
-    fun createCounterpartDraft(source: Theme.Custom): Theme.Custom {
+    private suspend fun occupiedDraftNames(): Set<String> {
+        val known = withContext(Dispatchers.Main.immediate) { getAllThemes().map { it.name } }
+        return withContext(Dispatchers.IO) { ThemeFilesManager.installedThemeNames() } + known
+    }
+
+    suspend fun newCopyName(source: Theme): String {
+        val occupied = occupiedDraftNames()
+        val stem = appContext.getString(R.string.theme_copy_name, source.name)
+        return generateSequence(1) { it + 1 }.map { index ->
+            val suffix = if (index == 1) "" else " ($index)"
+            (stem + suffix).takeIf(ThemeFamily::fitsDefinitionFilename)
+                ?: (appContext.getString(R.string.theme_copy_short_name) + suffix)
+        }.first { name -> occupied.none { it.equals(name, ignoreCase = true) } }
+    }
+
+    suspend fun createCounterpartDraft(source: Theme.Custom): Theme.Custom {
+        val occupied = occupiedDraftNames()
         val targetDark = !source.isDark
         val base = if (targetDark) ThemePreset.MaterialDark else ThemePreset.MaterialLight
         return Theme.Custom(
-            name = ThemeFamily.counterpartName(source),
+            name = ThemeFamily.counterpartName(source, occupied),
             backgroundImage = null,
             isDark = targetDark,
             backgroundColor = base.backgroundColor,
@@ -606,6 +637,40 @@ object ThemeManager {
             boundSoundSet = source.boundSoundSet,
             boundKeyboardLayout = source.boundKeyboardLayout,
         )
+    }
+
+    /** Publish both independent copies to the list after both definitions are saved. */
+    suspend fun createThemePair(
+        lightSource: Theme.Custom,
+        darkSource: Theme.Custom,
+        name: String,
+    ): ThemeFamily = editorSaveMutex.withLock {
+        withContext(NonCancellable) {
+            val themes = withContext(Dispatchers.Main.immediate) {
+                check(lightSource.name != darkSource.name &&
+                    lightSource in customThemes && darkSource in customThemes) { "源皮肤已变更，请重新选择" }
+                getAllThemes()
+            }
+            val copies = withContext(Dispatchers.IO) {
+                ThemeFilesManager.duplicateThemePair(lightSource, darkSource, name, themes)
+            }
+            withContext(Dispatchers.Main.immediate) {
+                customThemes.addAll(0, copies)
+                themeListRevision++
+                val family = getAllThemeFamilies().first { family ->
+                    family.isPairGenerated && copies.all { family.contains(it) }
+                }
+                fireThemeListChange()
+                family
+            }
+        }
+    }
+
+    /** Only the confirmed copies can be deleted, including when the same name was reused. */
+    suspend fun dissolveThemePair(family: ThemeFamily): Map<String, Throwable> {
+        require(family.isPairGenerated)
+        val targets = family.deletableThemes.associateBy { it.name }
+        return deleteCustomThemes(targets.keys, targets)
     }
 
     fun nonActiveImportName(name: String, reservedNames: Set<String> = emptySet()): String {
@@ -685,6 +750,7 @@ object ThemeManager {
 
     @Keep
     private val onThemePrefsChange = ManagedPreferenceProvider.OnChangeListener { key ->
+        if (key in prefs.typingEffectPrefNames) return@OnChangeListener
         if (prefs.dayNightModePrefNames.contains(key)) {
             activeTheme = evaluateActiveTheme()
         } else {
@@ -695,7 +761,7 @@ object ThemeManager {
     fun init(configuration: Configuration): Job? {
         isDarkMode = configuration.isDarkMode()
         monetThemes = loadMonetThemes()
-        // fire all `OnThemeChangedListener`s on theme preferences change
+        // Appearance changes refresh theme consumers. Typing effects listen to their own preferences.
         prefs.registerOnChangeListener(onThemePrefsChange)
         _activeTheme = evaluateActiveTheme()
         syncBoundResources(_activeTheme)

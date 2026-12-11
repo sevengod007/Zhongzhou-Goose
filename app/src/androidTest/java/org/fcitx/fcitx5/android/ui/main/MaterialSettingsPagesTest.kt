@@ -165,14 +165,10 @@ class MaterialSettingsPagesTest {
                         assertTrue("Missing or opaque icon: ${resourcesName(id)}", ink in 9000..52000)
                         if (id == R.drawable.ic_launcher_foreground_monochrome ||
                             id == R.drawable.ic_launcher_foreground_monochrome_debug) {
-                            // Day and night intentionally have different opacity roles. Check
-                            // interior pixels so the light body cannot leak into night resources.
-                            val body = Color.alpha(pixels.getPixel(190, 248))
-                            val foot = Color.alpha(pixels.getPixel(131, 292))
-                            assertTrue("Wrong body opacity in ${if (dark) "dark" else "light"} mode",
-                                body in if (dark) 254..255 else 24..27)
-                            assertTrue("Wrong foot opacity in ${if (dark) "dark" else "light"} mode",
-                                foot in if (dark) 164..167 else 151..155)
+                            // Restored historical theme icons are opaque stencils in both modes.
+                            // Check the keyboard body and a key cutout, not goose-specific pixels.
+                            assertEquals(255, Color.alpha(pixels.getPixel(140, 248)))
+                            assertEquals(0, Color.alpha(pixels.getPixel(168, 248)))
                         }
                     } finally { pixels.recycle() }
                 }
@@ -215,7 +211,8 @@ class MaterialSettingsPagesTest {
                 row("Monet · Release / Debug", listOf(mono, debugMono).map {
                     AdaptiveIconDrawable(ColorDrawable(systemBackground), it.mutate().apply { setTint(systemForeground) })
                 })
-                row("In-app · 24dp", listOf(activity.getDrawable(R.drawable.ic_brand_goose)!!.mutate().apply {
+                row("About · 24dp", listOf(activity.getDrawable(R.drawable.ic_brand_penguin)!!), 24)
+                row("Setup / notification · 24dp", listOf(activity.getDrawable(R.drawable.ic_brand_goose)!!.mutate().apply {
                     setTint(activity.settingsColor(com.google.android.material.R.attr.colorOnSurfaceVariant))
                 }), 24)
                 dialog = MaterialAlertDialogBuilder(activity).setTitle("中州鹅 · 图标")
@@ -253,9 +250,25 @@ class MaterialSettingsPagesTest {
                     }
                 }) { activity ->
                     assertEquals(dark, SettingsUiPreferences.isDark(activity))
-                    assertTrue(descendants(activity.window.decorView).filterIsInstance<ImageView>().any {
-                        it.id == android.R.id.icon && it.isShown && it.drawable != null
-                    })
+                    val brand = descendants(activity.window.decorView).filterIsInstance<TextView>().first {
+                        it.text.toString() == activity.getString(R.string.direct_rime_about_description)
+                    }
+                    val row = brand.parent.parent as View
+                    val icon = checkNotNull(row.findViewById<ImageView>(android.R.id.icon))
+                    assertTrue(icon.isShown)
+                    assertNotNull(icon.drawable)
+                    assertNull("About artwork must retain its original colours", icon.imageTintList)
+                    val pixels = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888)
+                    try {
+                        icon.drawable.apply { setBounds(0, 0, 96, 96); draw(Canvas(pixels)) }
+                        assertTrue("Penguin logo must not be reduced to a monochrome silhouette",
+                            (0 until 96).any { y -> (0 until 96).any { x ->
+                                val pixel = pixels.getPixel(x, y)
+                                Color.alpha(pixel) > 200 &&
+                                    maxOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) -
+                                    minOf(Color.red(pixel), Color.green(pixel), Color.blue(pixel)) > 80
+                            } })
+                    } finally { pixels.recycle() }
                 }
             }
         } finally { needNotifications = originalNeedNotifications }

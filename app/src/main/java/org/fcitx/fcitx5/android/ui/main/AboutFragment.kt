@@ -7,8 +7,11 @@ package org.fcitx.fcitx5.android.ui.main
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.ImageView
+import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
+import androidx.preference.PreferenceViewHolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.BuildConfig
@@ -32,8 +35,21 @@ class AboutFragment : PaddingPreferenceFragment() {
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
-            addPreference(R.string.direct_rime_app_name, R.string.direct_rime_about_description,
-                R.drawable.ic_brand_goose)
+            addPreference(object : Preference(context) {
+                override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                    super.onBindViewHolder(holder)
+                    // The shared settings row tints action icons, not the full-colour logo.
+                    (holder.findViewById(android.R.id.icon) as? ImageView)?.let {
+                        ImageViewCompat.setImageTintList(it, null)
+                    }
+                }
+            }.apply {
+                key = "about_brand"
+                isSingleLineTitle = false
+                setTitle(R.string.direct_rime_app_name)
+                setSummary(R.string.direct_rime_about_description)
+                setIcon(R.drawable.ic_brand_penguin)
+            })
             addPreference(R.string.direct_rime_about_engine, R.string.direct_rime_about_engine_summary) {
                 open(Const.directRimeMaintainerUrl)
             }
