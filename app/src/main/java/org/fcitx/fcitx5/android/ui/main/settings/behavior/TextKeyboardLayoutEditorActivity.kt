@@ -87,6 +87,7 @@ import org.fcitx.fcitx5.android.input.config.ConfigProvider
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
+import org.fcitx.fcitx5.android.input.keyboard.AuxBarT9Config
 import org.fcitx.fcitx5.android.input.keyboard.CandidateFilterMode
 import org.fcitx.fcitx5.android.input.keyboard.LayoutVariant
 import org.fcitx.fcitx5.android.input.keyboard.StickyModifier
@@ -99,6 +100,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.data.LayoutEditorResul
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyEditorResultHost
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyEditorActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyEditorForm
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.AuxBarT9SymbolsDialog
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.LayoutFileProfileInputActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.LayoutNameInputActivity
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.manager.SubModeManager
@@ -177,6 +179,11 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     private var auxBarDialogKeysAdapter: AuxBarKeysAdapter? = null
     private var auxBarDialogKeysRv: RecyclerView? = null
     private var auxBarDialogKeysEmptyHint: TextView? = null
+    private var auxBarDialogLayoutKey: String? = null
+    private var auxBarDialogT9 = false
+    private var auxBarDialogKeysEnabled = true
+    private var auxBarDialogConfigDraft: (() -> AuxBarConfig)? = null
+    private var auxBarKeyConfigDraft: Bundle? = null
 
     private val spinnerContainer by lazy {
         LinearLayout(this).apply {
@@ -885,6 +892,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             pendingEditorResults.receive(LayoutEditorResultStore.Channel.AUX, result)
             applyPendingEditorResults()
+            if (result.resultCode != RESULT_OK) auxBarKeyConfigDraft = null
         }
 
     private fun applyPendingEditorResults() {
@@ -903,7 +911,10 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                         continue
                     }
                     if (result.channel == LayoutEditorResultStore.Channel.KEY) applyKeyEditorResult(result.data, entry)
-                    else applyAuxBarKeyEditorResult(result.data, entry)
+                    else {
+                        applyAuxBarKeyEditorResult(result.data, entry, target?.t9 == true)
+                        auxBarKeyConfigDraft = null
+                    }
                 }
                 LayoutEditorResultStore.Channel.PROFILE -> applyLayoutProfileResult(result.data)
                 LayoutEditorResultStore.Channel.LAYOUT -> applyLayoutNameResult(result.data)
@@ -946,12 +957,34 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         if (action == KeyEditorActivity.RESULT_ACTION_DELETE) showDeleteUndo()
     }
 
-    private fun applyAuxBarKeyEditorResult(data: Intent, entry: String) {
+    /** T9 edits are normal unsaved document edits, even before the parent dialog is confirmed. */
+    private fun setAuxBarT9Config(entry: String, config: AuxBarT9Config) {
+        if (dataManager.getLayoutAuxBarConfig(entry) == null) {
+            val draft = auxBarDialogConfigDraft?.takeIf {
+                auxBarDialogLayoutKey == LayoutJsonUtils.auxBarOwnerKey(entry)
+            }?.invoke() ?: auxBarKeyConfigDraft?.takeIf {
+                it.getString("profile") == currentLayoutProfile &&
+                    it.getString("entry") == LayoutJsonUtils.auxBarOwnerKey(entry)
+            }?.let { saved ->
+                AuxBarConfig(
+                    AuxBarPosition.entries.firstOrNull { it.name == saved.getString("position") } ?: AuxBarPosition.Left,
+                    saved.getFloat("size", 15f), saved.getFloat("count", AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT),
+                    saved.getBoolean("pin", true), CandidateFilterMode.fromValue(saved.getString("filter")))
+            } ?: AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true,
+                filterMode = dataManager.getLayoutCandidateFilterMode(entry))
+            dataManager.setLayoutAuxBarConfig(entry, draft.copy(t9 = config))
+        }
+        dataManager.setLayoutAuxBarT9Config(entry, config)
+    }
+
+    private fun applyAuxBarKeyEditorResult(data: Intent, entry: String, t9: Boolean = false) {
         val action = data.getStringExtra(KeyEditorActivity.EXTRA_RESULT_ACTION) ?: return
         val keyIndex = if (data.hasExtra(KeyEditorActivity.EXTRA_KEY_INDEX)) {
             data.getIntExtra(KeyEditorActivity.EXTRA_KEY_INDEX, -1).takeIf { it >= 0 } ?: return
         } else null
-        val keys = dataManager.getLayoutAuxBarKeysRef(entry)
+        val t9Config = if (t9) dataManager.getLayoutAuxBarT9Config(entry) else null
+        val keys = if (t9Config != null) t9Config.keys.map { it.toMutableMap() }.toMutableList()
+            else dataManager.getLayoutAuxBarKeysRef(entry)
         if (keyIndex != null && keyIndex !in keys.indices) return
         when (action) {
             KeyEditorActivity.RESULT_ACTION_SAVE -> {
@@ -965,7 +998,9 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             }
             else -> return
         }
-        if (entry == currentEditingLayoutKey()) {
+        if (t9Config != null) setAuxBarT9Config(entry, t9Config.copy(keys = keys))
+        if (entry == currentEditingLayoutKey() ||
+            LayoutJsonUtils.auxBarOwnerKey(entry) == auxBarDialogLayoutKey) {
             refreshAuxBarKeysInDialog()
             currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
         }
@@ -1138,6 +1173,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             ?: UserConfigFiles.normalizeTextKeyboardLayoutProfile(intent.getStringExtra(EXTRA_INITIAL_PROFILE).orEmpty())
             ?: currentActiveProfile()
         pendingEditorResults.restore(savedInstanceState)
+        auxBarKeyConfigDraft = savedInstanceState?.getBundle("aux_bar_key_config_draft")
         layoutFile = UserConfigFiles.textKeyboardLayoutJson(currentLayoutProfile)
         // Synchronous, because onSaveInstanceState may run before loadState() completes.
         savedInstanceState?.let(::captureDraftReference)
@@ -1264,6 +1300,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         outState.putInt(STATE_EDITOR_PANEL, (if (stateLoaded) editorPanel else restoreEditorPanel).ordinal)
         outState.putIntArray(STATE_WORKSPACE_SCROLL, pendingWorkspaceScroll ?: workspace.scrollPositions())
         pendingEditorResults.save(outState)
+        auxBarKeyConfigDraft?.let { outState.putBundle("aux_bar_key_config_draft", it) }
         if (!stateLoaded) {
             pendingEditorSelection?.let(outState::putAll)
             // Stopped before loadState() finished, so the in-memory entries are not the user's
@@ -2497,8 +2534,11 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
     private fun refreshAuxBarKeysInDialog() {
         val adapter = auxBarDialogKeysAdapter ?: return
         val rv = auxBarDialogKeysRv
-        val editingKey = currentEditingLayoutKey()
-        val keys = editingKey?.let { dataManager.getLayoutAuxBarKeys(it) }.orEmpty()
+        val editingKey = auxBarDialogLayoutKey ?: currentEditingLayoutKey()
+        val keys = editingKey?.let {
+            if (auxBarDialogT9) dataManager.getLayoutAuxBarT9Config(it).keys
+            else dataManager.getLayoutAuxBarKeys(it)
+        }.orEmpty()
         // Force a full layout pass so old chip views are not visible during dialog transitions
         rv?.adapter = null
         rv?.removeAllViewsInLayout()
@@ -2521,10 +2561,13 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
      * Open the key editor for an auxiliary bar key. Pass null to add a new key.
      */
     private fun openAuxBarKeyEditor(keyIndex: Int?) {
-        if (!stateLoaded) return
+        if (!stateLoaded || !auxBarDialogKeysEnabled) return
         val layoutName = currentLayout ?: return
         val editingLayoutKey = currentEditingLayoutKey() ?: return
-        val keys = dataManager.getLayoutAuxBarKeys(editingLayoutKey)
+        val t9 = auxBarDialogT9
+        val keys = if (t9) dataManager.getLayoutAuxBarT9Config(editingLayoutKey).keys
+            else dataManager.getLayoutAuxBarKeys(editingLayoutKey)
+        if (keyIndex != null && keyIndex !in keys.indices) return
         val keyData = keyIndex?.let { keys.getOrNull(it) }?.toMutableMap() ?: mutableMapOf()
         val isEditingSubModeLayout = editingLayoutKey != layoutName
 
@@ -2548,19 +2591,37 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 ArrayList(entries.keys.sorted())
             )
         }
-        pendingEditorResults.begin(LayoutEditorResultStore.Channel.AUX, currentLayoutProfile, editingLayoutKey, launchIntent)
+        // Preserve a small launch-time draft without committing anything when the child opens.
+        // A cancelled key editor must not create a previously absent bar.
+        auxBarKeyConfigDraft = if (t9 && dataManager.getLayoutAuxBarConfig(editingLayoutKey) == null) {
+            auxBarDialogConfigDraft?.invoke()?.let { draft -> Bundle().apply {
+                putString("profile", currentLayoutProfile)
+                putString("entry", LayoutJsonUtils.auxBarOwnerKey(editingLayoutKey))
+                putString("position", draft.position.name)
+                putFloat("size", draft.sizePercent)
+                putFloat("count", draft.tabVisibleCount)
+                putBoolean("pin", draft.pinLastKey)
+                putString("filter", draft.filterMode.value)
+            } }
+        } else null
+        pendingEditorResults.begin(LayoutEditorResultStore.Channel.AUX, currentLayoutProfile, editingLayoutKey, launchIntent, t9 = t9)
         auxBarKeyEditorLauncher.launch(launchIntent)
     }
 
     private fun confirmDeleteAuxBarKey(keyIndex: Int) {
+        if (!auxBarDialogKeysEnabled) return
+        val editingLayoutKey = currentEditingLayoutKey() ?: return
+        val t9 = auxBarDialogT9 // Capture before showing confirmation; never infer at return time.
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.delete)
             .setMessage(R.string.text_keyboard_layout_aux_bar_keys_delete_confirm)
             .setPositiveButton(R.string.delete) { _, _ ->
-                val editingLayoutKey = currentEditingLayoutKey() ?: return@setPositiveButton
-                val keys = dataManager.getLayoutAuxBarKeysRef(editingLayoutKey)
+                val t9Config = if (t9) dataManager.getLayoutAuxBarT9Config(editingLayoutKey) else null
+                val keys = if (t9Config != null) t9Config.keys.map { it.toMutableMap() }.toMutableList()
+                    else dataManager.getLayoutAuxBarKeysRef(editingLayoutKey)
                 if (keyIndex in keys.indices) {
                     keys.removeAt(keyIndex)
+                    if (t9Config != null) setAuxBarT9Config(editingLayoutKey, t9Config.copy(keys = keys))
                     refreshAuxBarKeysInDialog()
                     currentLayout?.let { name ->
                         previewManager.updatePreview(name, resolvePreviewLabel(), fcitxConnection)
@@ -3306,6 +3367,9 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val filterOwner = LayoutJsonUtils.entryKeyOf(base, currentSubLayoutLabel(), LayoutVariant.Docked)
         val currentConfig = dataManager.getLayoutAuxBarConfig(layoutName)
         val currentFilterMode = dataManager.getLayoutCandidateFilterMode(filterOwner)
+        auxBarDialogLayoutKey = layoutName
+        auxBarDialogT9 = currentConfig?.pinLastKey == true
+        auxBarDialogKeysEnabled = true
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3318,7 +3382,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(0, 0, 0, dp(4))
         }
-        val positionSpinner = MaterialSpinner(this)
+        val positionSpinner = MaterialSpinner(this).apply { tag = "aux_bar_position" }
         val positions = listOf(
             getString(R.string.text_keyboard_layout_aux_bar_none) to null,
             getString(R.string.text_keyboard_layout_aux_bar_left) to AuxBarPosition.Left,
@@ -3339,6 +3403,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         }
         val filterModes = listOf(CandidateFilterMode.PINYIN, CandidateFilterMode.STROKE)
         val filterModeSpinner = MaterialSpinner(this).apply {
+            tag = "aux_bar_filter_mode"
             adapter = ArrayAdapter(this@TextKeyboardLayoutEditorActivity,
                 android.R.layout.simple_spinner_dropdown_item,
                 listOf(getString(R.string.text_keyboard_layout_candidate_filter_pinyin),
@@ -3372,7 +3437,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
-        // 音节显示数量（仅左/右纵向栏有意义）：3.0 ~ 9.0，步长 0.5，默认 6.5。
+        // 合并区显示数量（仅左/右纵向栏有效）：3.0 ~ 9.0，步长 0.5，默认 6.5。
+        // T9 下符号和音节共用此值；笔画动作仍保持五类笔画原语义。
         val tabCountMinHalf = (AuxBarConfig.MIN_TAB_VISIBLE_COUNT * 2).toInt()
         val tabCountMaxHalf = (AuxBarConfig.MAX_TAB_VISIBLE_COUNT * 2).toInt()
         fun tabCountText(half: Int) = getString(
@@ -3385,6 +3451,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             setPadding(0, dp(10), 0, dp(4))
         }
         val tabCountSeek = SeekBar(this).apply {
+            tag = "aux_bar_merged_count"
             max = tabCountMaxHalf - tabCountMinHalf
             progress = (AuxBarConfig.normalizeTabVisibleCount(currentConfig?.tabVisibleCount) * 2).toInt() - tabCountMinHalf
         }
@@ -3400,8 +3467,36 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
         val pinLastKeySwitch = MaterialSwitch(this).apply {
+            tag = "aux_bar_t9_switch"
             text = getString(R.string.text_keyboard_layout_aux_bar_pin_last_key)
             isChecked = currentConfig?.pinLastKey == true
+        }
+        val t9SymbolsButton = com.google.android.material.button.MaterialButton(this).apply {
+            tag = "aux_t9_symbols_button"
+            isAllCaps = false
+        }
+        fun updateSymbolsButton() {
+            t9SymbolsButton.text = getString(R.string.text_keyboard_layout_aux_bar_t9_symbols_count,
+                dataManager.getLayoutAuxBarT9Config(layoutName).symbols.size)
+        }
+        updateSymbolsButton()
+        t9SymbolsButton.setOnClickListener {
+            if (!t9SymbolsButton.isEnabled) return@setOnClickListener
+            AuxBarT9SymbolsDialog.show(this, dataManager.getLayoutAuxBarT9Config(layoutName),
+                ThemeManager.activeTheme.keyBackgroundColor) { edited ->
+                // A child key editor may have changed keys while this parent dialog was open.
+                val latest = dataManager.getLayoutAuxBarT9Config(layoutName)
+                setAuxBarT9Config(layoutName, latest.copy(symbols = edited.symbols,
+                    backgroundColor = edited.backgroundColor))
+                updateSymbolsButton()
+                currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
+                updateSaveButtonState()
+            }
+        }
+        val t9Hint = TextView(this).apply {
+            setText(R.string.text_keyboard_layout_aux_bar_t9_hint)
+            textSize = 13f
+            setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
         val leftIdx = positions.indexOfFirst { it.second == AuxBarPosition.Left }
         val rightIdx = positions.indexOfFirst { it.second == AuxBarPosition.Right }
@@ -3409,14 +3504,20 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             val vertical = pos == leftIdx || pos == rightIdx
             val pinyin = filterModes.getOrNull(filterModeSpinner.selectedItemPosition)
                 .let { it ?: currentFilterMode } == CandidateFilterMode.PINYIN
-            val a = if (vertical) 1f else 0.5f
+            val showCount = vertical && (pinyin || pinLastKeySwitch.isChecked)
             listOf(tabCountLabel, tabCountSeek, tabCountValue).forEach {
-                it.visibility = if (pinyin && vertical) View.VISIBLE else View.GONE
-                it.isEnabled = pinyin && vertical
+                it.visibility = if (showCount) View.VISIBLE else View.GONE
+                it.isEnabled = showCount
             }
-            // T9 模式仍是左/右侧栏选项；保存键沿用 pin_last_key，兼容现有布局。
+            // Disable rather than clear T9 when selecting a horizontal bar.
             pinLastKeySwitch.isEnabled = vertical
-            pinLastKeySwitch.alpha = a
+            pinLastKeySwitch.alpha = if (vertical) 1f else 0.5f
+            t9SymbolsButton.visibility = if (pinLastKeySwitch.isChecked) View.VISIBLE else View.GONE
+            t9Hint.visibility = t9SymbolsButton.visibility
+            t9SymbolsButton.isEnabled = vertical
+            t9SymbolsButton.alpha = if (vertical) 1f else 0.5f
+            auxBarDialogKeysEnabled = !pinLastKeySwitch.isChecked || vertical
+            auxBarDialogKeysRv?.alpha = if (auxBarDialogKeysEnabled) 1f else 0.5f
         }
         filterModeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
@@ -3449,10 +3550,13 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         container.addView(tabCountSeek)
         container.addView(tabCountValue)
         container.addView(pinLastKeySwitch)
+        container.addView(t9SymbolsButton, LinearLayout.LayoutParams(matchParent, wrapContent))
+        container.addView(t9Hint)
 
-        // Aux bar keys editor section (keys shown in the aux bar when there are no tabs)
+        // Reuse per-key add/edit/delete, but select a separate backing list in T9 mode.
         val keysTitle = TextView(this).apply {
-            text = getString(R.string.text_keyboard_layout_aux_bar_keys_title)
+            text = getString(if (auxBarDialogT9) R.string.text_keyboard_layout_aux_bar_t9_keys_title
+                else R.string.text_keyboard_layout_aux_bar_keys_title)
             setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(0, dp(12), 0, dp(2))
         }
@@ -3461,7 +3565,8 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             itemAnimator = null
         }
         val keysEmpty = TextView(this).apply {
-            text = getString(R.string.text_keyboard_layout_aux_bar_keys_empty)
+            text = getString(if (auxBarDialogT9) R.string.text_keyboard_layout_aux_bar_t9_keys_empty
+                else R.string.text_keyboard_layout_aux_bar_keys_empty)
             textSize = 13f
             setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
@@ -3496,6 +3601,35 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
+        pinLastKeySwitch.setOnCheckedChangeListener { _, checked ->
+            auxBarDialogT9 = checked
+            keysTitle.setText(if (checked) R.string.text_keyboard_layout_aux_bar_t9_keys_title
+                else R.string.text_keyboard_layout_aux_bar_keys_title)
+            keysEmpty.setText(if (checked) R.string.text_keyboard_layout_aux_bar_t9_keys_empty
+                else R.string.text_keyboard_layout_aux_bar_keys_empty)
+            updateSymbolsButton()
+            updateVerticalOnlyControls(positionSpinner.selectedItemPosition.takeIf { it >= 0 } ?: initialPosIdx)
+            refreshAuxBarKeysInDialog()
+        }
+        fun currentDialogConfig(): AuxBarConfig {
+            val pos = positions.getOrNull(positionSpinner.selectedItemPosition)?.second
+                ?: currentConfig?.position ?: AuxBarPosition.Left
+            return AuxBarConfig(
+                position = pos,
+                sizePercent = if (pos == AuxBarPosition.AbovePreedit) currentConfig?.sizePercent ?: 15f
+                    else (sizeSeek.progress + 5).toFloat(),
+                tabVisibleCount = (tabCountSeek.progress + tabCountMinHalf) / 2f,
+                // Keep the switch draft even while a nonvertical position disables its UI.
+                pinLastKey = pinLastKeySwitch.isChecked,
+                filterMode = if (layoutName == filterOwner)
+                    filterModes.getOrNull(filterModeSpinner.selectedItemPosition) ?: currentFilterMode
+                    else dataManager.getLayoutCandidateFilterMode(layoutName),
+                // Read at commit time: never replace edits made by a nested symbol/key editor.
+                t9 = dataManager.getLayoutAuxBarConfig(layoutName)?.t9
+            )
+        }
+        auxBarDialogConfigDraft = ::currentDialogConfig
+        updateVerticalOnlyControls(initialPosIdx)
         refreshAuxBarKeysInDialog()
 
         val scrollView = android.widget.ScrollView(this).apply {
@@ -3508,26 +3642,20 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             .setPositiveButton(android.R.string.ok, null)
             .setNegativeButton(android.R.string.cancel, null)
             .create()
+        dialog.setOnDismissListener {
+            auxBarDialogKeysAdapter = null
+            auxBarDialogKeysRv = null
+            auxBarDialogKeysEmptyHint = null
+            auxBarDialogLayoutKey = null
+            auxBarDialogConfigDraft = null
+            auxBarDialogT9 = false
+            auxBarDialogKeysEnabled = true
+        }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val selectedIdx = positionSpinner.selectedItemPosition
                 val selectedMode = filterModes.getOrNull(filterModeSpinner.selectedItemPosition) ?: currentFilterMode
-                val config = if (selectedIdx > 0) {
-                    val pos = positions[selectedIdx].second!!
-                    val size = if (pos == AuxBarPosition.AbovePreedit) currentConfig?.sizePercent ?: 15f
-                        else (sizeSeek.progress + 5).toFloat()
-                    val vertical = pos == AuxBarPosition.Left || pos == AuxBarPosition.Right
-                    AuxBarConfig(
-                        pos,
-                        size,
-                        // Stroke always renders five classes; do not overwrite the saved
-                        // pinyin count with five (or reset it when another position hides it).
-                        (tabCountSeek.progress + tabCountMinHalf) / 2f,
-                        vertical && pinLastKeySwitch.isChecked,
-                        if (layoutName == filterOwner) selectedMode
-                        else dataManager.getLayoutCandidateFilterMode(layoutName)
-                    )
-                } else null
+                val config = if (selectedIdx > 0) currentDialogConfig() else null
                 dataManager.setLayoutAuxBarConfig(layoutName, config)
                 if (selectedMode != currentFilterMode) {
                     dataManager.setLayoutCandidateFilterMode(filterOwner, selectedMode)

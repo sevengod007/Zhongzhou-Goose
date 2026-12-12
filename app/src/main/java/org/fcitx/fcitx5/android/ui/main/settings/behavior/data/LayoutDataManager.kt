@@ -17,6 +17,7 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarPosition
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
+import org.fcitx.fcitx5.android.input.keyboard.AuxBarT9Config
 import org.fcitx.fcitx5.android.input.keyboard.CandidateFilterMode
 import org.fcitx.fcitx5.android.input.keyboard.LayoutVariant
 import org.fcitx.fcitx5.android.input.keyboard.TextKeyboard
@@ -57,7 +58,16 @@ class LayoutDataManager(private val context: Context) {
     val entries = mutableMapOf<String, MutableList<MutableList<MutableMap<String, Any?>>>>()
     val layoutHeightPercentOverrides = mutableMapOf<String, Int>()
     val layoutHeightPercentOverridesLandscape = mutableMapOf<String, Int>()
-    val layoutAuxBarConfigs = mutableMapOf<String, AuxBarConfig?>()
+    /** Freeze T9 content at every insertion, including imports and history restore via putAll. */
+    val layoutAuxBarConfigs: MutableMap<String, AuxBarConfig?> =
+        object : LinkedHashMap<String, AuxBarConfig?>() {
+            override fun put(key: String, value: AuxBarConfig?): AuxBarConfig? =
+                super.put(key, value?.copy(t9 = value.t9?.immutableCopy()))
+
+            override fun putAll(from: Map<out String, AuxBarConfig?>) {
+                from.forEach { (key, value) -> put(key, value) }
+            }
+        }
     /** Explicit owner fields; a missing child field inherits its base, then defaults to pinyin. */
     val layoutCandidateFilterModes = mutableMapOf<String, CandidateFilterMode>()
     val layoutAuxBarKeys = mutableMapOf<String, MutableList<MutableMap<String, Any?>>>()
@@ -1332,7 +1342,8 @@ class LayoutDataManager(private val context: Context) {
                 (auxBarConfig["tab_visible_count"] as? JsonPrimitive)?.floatOrNull
             ),
             (auxBarConfig["pin_last_key"] as? JsonPrimitive)?.booleanOrNull ?: false,
-            LayoutJsonUtils.readCandidateFilterMode(layoutObject)
+            LayoutJsonUtils.readCandidateFilterMode(layoutObject),
+            LayoutJsonUtils.readAuxBarT9Config(auxBarConfig)
         )
     }
 
@@ -1374,9 +1385,27 @@ class LayoutDataManager(private val context: Context) {
                 ?: 5f
             layoutAuxBarConfigs[ownerKey] = config.copy(
                 sizePercent = normalizedSize,
-                tabVisibleCount = AuxBarConfig.normalizeTabVisibleCount(config.tabVisibleCount)
+                tabVisibleCount = AuxBarConfig.normalizeTabVisibleCount(config.tabVisibleCount),
+                t9 = config.t9?.immutableCopy()
             )
         }
+    }
+
+    /** Independent T9 content; reading defaults must never create an aux bar or migrate keys. */
+    fun getLayoutAuxBarT9Config(layoutName: String): AuxBarT9Config =
+        (layoutAuxBarConfigs[LayoutJsonUtils.auxBarOwnerKey(layoutName)]?.t9
+            ?: AuxBarT9Config()).immutableCopy()
+
+    /**
+     * Replace, never edit shared key maps in place. Only this explicit content-creation API
+     * creates a missing main config (Left/15%); reads and mode toggles do not create one.
+     * The editor restricts content editing to an enabled vertical T9 bar.
+     */
+    fun setLayoutAuxBarT9Config(layoutName: String, config: AuxBarT9Config) {
+        val ownerKey = LayoutJsonUtils.auxBarOwnerKey(layoutName)
+        val main = getLayoutAuxBarConfig(ownerKey)
+            ?: AuxBarConfig(AuxBarPosition.Left, 15f, filterMode = getLayoutCandidateFilterMode(ownerKey))
+        layoutAuxBarConfigs[ownerKey] = main.copy(t9 = config.immutableCopy())
     }
 
     fun getLayoutAuxBarKeys(layoutName: String): List<Map<String, Any?>> {

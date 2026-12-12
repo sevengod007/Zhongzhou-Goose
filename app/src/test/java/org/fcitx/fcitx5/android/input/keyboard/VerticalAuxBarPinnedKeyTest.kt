@@ -57,7 +57,7 @@ class VerticalAuxBarPinnedKeyTest {
             val mainKey = AlphabetKey("q", "!")
             val rows = List(4) { listOf(mainKey) }
             val keyboard = object : BaseKeyboard(activity.get(), ThemePreset.PixelLight,
-                { rows }, config, keys) {
+                { rows }, { config().let { it.copy(t9 = it.t9 ?: AuxBarT9Config()) } }, keys) {
                 override fun currentLayoutSignature() = "vertical-aux-pinned-regression"
             }
             val host = FrameLayout(activity.get())
@@ -129,10 +129,11 @@ class VerticalAuxBarPinnedKeyTest {
         val items = strokeButtons(keyboard)
         assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"),
             items.map { (it.tag as AutoScaleTextView).text.toString() })
-        items.forEach { item ->
+        val expectedHeights = AuxBarT9Layout.itemHeights(rv.height, 5, 5f)
+        items.forEachIndexed { index, item ->
             assertTrue(item.isEnabled)
             assertTrue(item.width > 0 && item.height > 0)
-            assertEquals("reuse syllable sizing with a fixed count of five", rv.height / 5, item.height)
+            assertEquals("Five stroke slots exactly fill odd viewports", expectedHeights[index], item.height)
             val rect = Rect(0, 0, item.width, item.height)
             keyboard.offsetDescendantRectToMyCoords(item, rect)
             assertTrue(rect.top >= rv.top && rect.bottom <= fixed.top)
@@ -149,7 +150,7 @@ class VerticalAuxBarPinnedKeyTest {
                 keyboard.keyActionListener = KeyActionListener { action, _ -> actions += action }
                 for (height in listOf(keyboard.dp(320), keyboard.dp(120), keyboard.dp(440))) {
                     showStrokes(keyboard, height)
-                    assertEquals(height / 4, holder(keyboard).height)
+                    assertEquals(height / 2, holder(keyboard).height)
                     assertStrokeItemsReachableAbovePinnedKey(keyboard)
                     val fifth = strokeButtons(keyboard).last()
                     val hit = Rect(0, 0, fifth.width, fifth.height)
@@ -163,7 +164,7 @@ class VerticalAuxBarPinnedKeyTest {
                     assertEquals(listOf(StrokeOperation.TURN),
                         actions.map { (it as KeyAction.StrokeFilter).target.operation })
                     actions.clear()
-                    val shortcut = holder(keyboard).getChildAt(0).tag as KeyView
+                    val shortcut = holder(keyboard).getChildAt(custom.lastIndex).tag as KeyView
                     assertTrue(shortcut.performClick())
                     assertEquals(listOf("z"), actions.map { (it as KeyAction.FcitxKeyAction).act })
                 }
@@ -185,10 +186,12 @@ class VerticalAuxBarPinnedKeyTest {
             layout(keyboard, height)
             assertEquals(View.VISIBLE, holder(keyboard).visibility)
             assertEquals(View.VISIBLE, recycler(keyboard).visibility)
-            assertTrue(recycler(keyboard).adapter is AuxBarKeyAdapter)
-            assertEquals(1, recycler(keyboard).adapter!!.itemCount)
+            assertSame(ReflectionHelpers.getField<AuxBarSymbolAdapter>(keyboard, "auxBarSymbolAdapter"),
+                recycler(keyboard).adapter)
+            assertEquals(AuxBarT9Config.DEFAULT_SYMBOLS.size, recycler(keyboard).adapter!!.itemCount)
+            assertEquals(custom.size, holder(keyboard).childCount)
             assertSame(custom.last().appearance,
-                (holder(keyboard).getChildAt(0).tag as KeyView).def)
+                (holder(keyboard).getChildAt(custom.lastIndex).tag as KeyView).def)
         }
     }
 
@@ -239,7 +242,8 @@ class VerticalAuxBarPinnedKeyTest {
             keyboard.onCompositionStateChanged(false)
             keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
             assertEquals(View.VISIBLE, holder(keyboard).visibility)
-            assertEquals(View.GONE, recycler(keyboard).visibility)
+            assertEquals(View.VISIBLE, recycler(keyboard).visibility)
+            assertTrue(recycler(keyboard).adapter is AuxBarSymbolAdapter)
             val idle = holder(keyboard).getChildAt(0).tag as KeyView
             assertEquals("x", (idle.def as KeyDef.Appearance.Text).displayText)
             assertEquals(1, ReflectionHelpers.getField<List<*>>(keyboard, "composeAwareKeys").size)
@@ -251,15 +255,15 @@ class VerticalAuxBarPinnedKeyTest {
             val oneKey = AlphabetKey("x", "!")
             withKeyboard(position, { listOf(oneKey) }) { keyboard ->
                 showTabs(keyboard, 400)
-                assertEquals(200, holder(keyboard).height)
-                assertEquals(200, recycler(keyboard).height)
+                assertEquals(100, holder(keyboard).height)
+                assertEquals(300, recycler(keyboard).height)
                 assertTrue(recycler(keyboard).adapter!!.itemCount > 0)
             }
             val fourKeys = List(4) { AlphabetKey("x", "!") }
             withKeyboard(position, { fourKeys }) { keyboard ->
                 showTabs(keyboard, 400)
-                assertEquals(100, holder(keyboard).height)
-                assertEquals(300, recycler(keyboard).height)
+                assertEquals(200, holder(keyboard).height)
+                assertEquals(200, recycler(keyboard).height)
             }
         }
     }
@@ -271,13 +275,13 @@ class VerticalAuxBarPinnedKeyTest {
                     for (count in listOf(1, 3, 6)) {
                         showTabs(keyboard, 400, count)
                         val rv = recycler(keyboard)
-                        val expectedHeight = (rv.height / 6.5f).toInt()
-                        assertTrue(expectedHeight > 0)
+                        val expectedHeights = AuxBarT9Layout.itemHeights(rv.height, count, 6.5f)
+                        assertTrue(expectedHeights.all { it > 0 })
                         assertEquals(count, rv.adapter!!.itemCount)
                         repeat(count) { index ->
                             val item = requireNotNull(rv.findViewHolderForAdapterPosition(index)).itemView
-                            assertEquals(expectedHeight, item.height)
-                            assertEquals(index * expectedHeight, item.top)
+                            assertEquals(expectedHeights[index], item.height)
+                            assertEquals(expectedHeights.take(index).sum(), item.top)
                         }
                         val last = requireNotNull(rv.findViewHolderForAdapterPosition(count - 1)).itemView
                         assertTrue("Unused syllable slots must stay empty", last.bottom < rv.height)
@@ -307,7 +311,7 @@ class VerticalAuxBarPinnedKeyTest {
                 val single = requireNotNull(rv.findViewHolderForAdapterPosition(0)).itemView
                 assertEquals(0, single.top)
                 assertEquals(0, rv.computeVerticalScrollOffset())
-                assertEquals((rv.height / 6.5f).toInt(), single.height)
+                assertEquals(AuxBarT9Layout.itemHeights(rv.height, 1, 6.5f)[0], single.height)
                 assertTrue(single.bottom < rv.height)
                 assertSame(pinnedItem, holder(keyboard).getChildAt(0))
                 assertEquals(pinnedHeight, holder(keyboard).height)
@@ -315,7 +319,7 @@ class VerticalAuxBarPinnedKeyTest {
                 showTabs(keyboard, 600, 1)
                 val resized = requireNotNull(rv.findViewHolderForAdapterPosition(0)).itemView
                 assertEquals(0, resized.top)
-                assertEquals((rv.height / 6.5f).toInt(), resized.height)
+                assertEquals(AuxBarT9Layout.itemHeights(rv.height, 1, 6.5f)[0], resized.height)
                 assertTrue(resized.bottom < rv.height)
                 assertSame(pinnedItem, holder(keyboard).getChildAt(0))
             }
@@ -344,11 +348,11 @@ class VerticalAuxBarPinnedKeyTest {
                         assertTrue(heightUpdates > updatesBeforeResize)
                         assertSame(adapter, rv.adapter)
                         assertEquals(3, adapter.itemCount)
-                        val expectedHeight = (rv.height / 6.5f).toInt()
+                        val expectedHeights = AuxBarT9Layout.itemHeights(rv.height, 3, 6.5f)
                         repeat(3) { index ->
                             val item = requireNotNull(rv.findViewHolderForAdapterPosition(index)).itemView
-                            assertEquals(expectedHeight, item.height)
-                            assertEquals(index * expectedHeight, item.top)
+                            assertEquals(expectedHeights[index], item.height)
+                            assertEquals(expectedHeights.take(index).sum(), item.top)
                         }
                         assertFalse(rv.canScrollVertically(1))
                         assertEquals(View.GONE, holder(keyboard).visibility)
@@ -377,7 +381,8 @@ class VerticalAuxBarPinnedKeyTest {
     @Test fun updatingTabsDoesNotInterruptAPressedPinnedKey() {
         for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right)) {
             val state = TextKeyboardLayoutState().apply {
-                auxBarKeys = listOf(mapOf("type" to "AlphabetKey", "main" to "x", "alt" to "!"))
+                auxBarConfig = AuxBarConfig(position, 15f, pinLastKey = true, t9 = AuxBarT9Config(
+                    keys = listOf(mapOf("type" to "AlphabetKey", "main" to "x", "alt" to "!"))))
             }
             withKeyboard(position, state::getAuxBarKeyDefs) { keyboard ->
                 val actions = mutableListOf<KeyAction>()
@@ -402,7 +407,8 @@ class VerticalAuxBarPinnedKeyTest {
                 assertTrue(actions.any { it is KeyAction.FcitxKeyAction && it.act == "x" })
 
                 // Replacing the layout's raw definition must still update the key.
-                state.auxBarKeys = listOf(mapOf("type" to "AlphabetKey", "main" to "y", "alt" to "!"))
+                state.auxBarConfig = state.auxBarConfig!!.copy(t9 = AuxBarT9Config(
+                    keys = listOf(mapOf("type" to "AlphabetKey", "main" to "y", "alt" to "!"))))
                 keyboard.updateAuxBarActions(listOf(AuxBarAction(100, "next")))
                 assertNotSame(originalItem, holder(keyboard).getChildAt(0))
             }
@@ -446,7 +452,10 @@ class VerticalAuxBarPinnedKeyTest {
     }
 
     @Test fun replacingAuxiliarySpaceViewsDoesNotLeaveThemRegistered() {
-        val state = TextKeyboardLayoutState().apply { auxBarKeys = listOf(mapOf("type" to "SpaceKey")) }
+        val state = TextKeyboardLayoutState().apply {
+            auxBarConfig = AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true,
+                t9 = AuxBarT9Config(keys = listOf(mapOf("type" to "SpaceKey"))))
+        }
         withKeyboard(keys = state::getAuxBarKeyDefs) { keyboard ->
             fun registeredSpaces() = ReflectionHelpers.getField<List<*>>(keyboard, "spaceKeys").size
             repeat(3) { index ->

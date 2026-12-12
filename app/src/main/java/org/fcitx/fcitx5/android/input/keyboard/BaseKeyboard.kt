@@ -574,11 +574,10 @@ abstract class BaseKeyboard(
     private val auxBarScrollableItemViews = mutableListOf<View>()
     // 与 [auxBarScrollableItemViews] 一一对应的自定义行高（KeyDef.rowHeightPercent）。
     private val auxBarScrollableItemRowHeights = mutableListOf<Float?>()
-    // T9 模式下有无编码都固定实际末键；上方列表共用一个连续键面。
+    // T9 的符号列表与完整功能键相互独立；有／无编码复用底部功能键实例。
     private var auxBarLastKeyHolder: LinearLayout? = null
-    private var auxBarLastKeyDef: KeyDef? = null
-    private var auxBarT9Keys: List<KeyDef> = emptyList()
-    // 全部自定义按键的 rowHeightPercent，用于稳定末键高度。
+    private var auxBarLastKeyDefs: List<KeyDef> = emptyList()
+    private var auxBarSymbolAdapter: AuxBarSymbolAdapter? = null
     private var auxBarCustomRowHeights: List<Float?> = emptyList()
     private val auxBarInnerLayoutListener =
         View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -838,8 +837,8 @@ abstract class BaseKeyboard(
         auxBarScrollableItemViews.clear()
         auxBarScrollableItemRowHeights.clear()
         auxBarLastKeyHolder = null
-        auxBarLastKeyDef = null
-        auxBarT9Keys = emptyList()
+        auxBarLastKeyDefs = emptyList()
+        auxBarSymbolAdapter = null
         auxBarCustomRowHeights = emptyList()
         auxBarKeyAdapter = null
         mainGridContainer = null
@@ -964,6 +963,7 @@ abstract class BaseKeyboard(
                 }
             }
             scrollableRv.adapter = scrollableAdapter
+            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize, ::commitText)
             val keyAdapter = AuxBarKeyAdapter(
                 vertical = isVertical,
                 onItemRemoved = ::unregisterAuxBarKeyView,
@@ -1016,7 +1016,7 @@ abstract class BaseKeyboard(
                 auxBarScrollableContainer = scrollableContainer
                 auxBarScrollableItemViews.clear()
                 auxBarScrollableItemRowHeights.clear()
-                // 底部：有编码时展示“最后一个自定义按键”（原位置、原大小）。
+                // 底部完整辅助功能键组：与符号／音节列表独立，有无码均保留。
                 val lastKeyHolder = LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     visibility = View.GONE
@@ -1037,7 +1037,7 @@ abstract class BaseKeyboard(
                     centerHorizontally()
                     above(pinnedRv)
                 })
-                auxBarInnerLayout.add(lastKeyHolder, lParams(height = wrapContent) {
+                auxBarInnerLayout.add(lastKeyHolder, lParams(width = matchParent, height = wrapContent) {
                     bottomOfParent()
                     centerHorizontally()
                 })
@@ -1123,6 +1123,7 @@ abstract class BaseKeyboard(
             auxBarPinnedAdapter = pinnedAdapter
             auxBarScrollableRv = scrollableRv
             auxBarKeyAdapter = keyAdapter
+            auxBarSymbolAdapter = symbolAdapter
             mainGridContainer = mainGrid
             // Keep aux bar usable before first candidate update (e.g. in preview or idle startup):
             // if no tabs are available, show configured fallback keys immediately.
@@ -1247,7 +1248,6 @@ abstract class BaseKeyboard(
         val container = auxBarScrollableContainer ?: return
         val tabsRv = auxBarScrollableRv ?: return
         val scrollableAdapter = auxBarScrollableAdapter ?: return
-        auxBarT9Keys = emptyList()
         tabsRv.background = null
         scrollableAdapter.setGrouped(false)
         auxBarKeyAdapter?.setGrouped(false)
@@ -1297,7 +1297,7 @@ abstract class BaseKeyboard(
         relayoutVerticalAuxBarItems()
     }
 
-    /** T9 模式：同一列表承载空闲按键或音节，底部实际末键始终独立。 */
+    /** T9：无编码时是独立符号列表，有编码时是引擎音节；功能键不混入列表。 */
     private fun applyT9AuxBarContent(
         scrollable: List<AuxBarAction>,
         pinned: List<AuxBarAction>,
@@ -1305,10 +1305,10 @@ abstract class BaseKeyboard(
     ) {
         val rv = auxBarScrollableRv ?: return
         val tabs = auxBarScrollableAdapter ?: return
-        val keys = auxBarKeyAdapter ?: return
+        val symbols = auxBarSymbolAdapter ?: return
+        val config = auxBarConfig?.t9 ?: AuxBarT9Config()
         val hasTabs = scrollable.isNotEmpty() || pinned.isNotEmpty()
         val oldAdapter = rv.adapter
-        auxBarT9Keys = customKeys
         auxBarScrollableContainer?.let { container ->
             clearAuxBarKeyViews(container)
             container.visibility = View.GONE
@@ -1316,22 +1316,24 @@ abstract class BaseKeyboard(
         auxBarScrollableItemViews.clear()
         auxBarScrollableItemRowHeights.clear()
         tabs.setGrouped(true)
-        keys.setGrouped(true)
-        // pinned 是引擎末尾的原始拼写／简拼等动作，目标和顺序均保留在同一列表。
+        // 不再把旧自定义键作为合并项；完整手势只属于独立功能键。
+        auxBarKeyAdapter?.setGrouped(false)
         auxBarPinnedAdapter?.updateActions(emptyList())
         auxBarPinnedRv?.visibility = View.GONE
-        val nextAdapter = if (hasTabs) tabs else keys
+        val nextAdapter = if (hasTabs) tabs else symbols
         if (oldAdapter !== nextAdapter) {
             rv.stopScroll()
             rv.adapter = nextAdapter
         }
-        val changed = if (hasTabs) tabs.updateActions(scrollable + pinned) else {
+        val changed = if (hasTabs) {
+            symbols.updateSymbols(emptyList())
+            tabs.updateActions(scrollable + pinned)
+        } else {
             tabs.updateActions(emptyList())
-            keys.updateKeys(customKeys.dropLast(1))
+            symbols.updateSymbols(config.symbols)
         }
         rv.visibility = if (nextAdapter.itemCount > 0) View.VISIBLE else View.GONE
         rv.background = if (nextAdapter.itemCount > 0) t9AuxBarBackground() else null
-        // InsetDrawable 的 padding 只用于绘制键面，不额外缩小列表的可见槽位。
         rv.setPadding(0, 0, 0, 0)
         if (changed || oldAdapter !== nextAdapter) {
             rv.stopScroll()
@@ -1348,7 +1350,13 @@ abstract class BaseKeyboard(
         val h = dp((if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin).getValue())
         val v = dp((if (landscape) prefs.keyVerticalMarginLandscape else prefs.keyVerticalMargin).getValue())
         val radius = dp(prefs.auxBarRadius.getValue().toFloat())
-        // 跟随主题功能区的点九表面；没有贴图时复用原音节按钮的描边／阴影。
+        // 显式色（包括透明 0）优先于点九贴图和主题的无边框选项。
+        auxBarConfig?.t9?.backgroundColor?.let { color ->
+            // A theme shadow is an opaque full-size layer, not just an edge. Putting it
+            // behind an alpha fill would turn explicit transparency into a dark block.
+            return insetRadiusDrawable(h, v, radius, color)
+        }
+        // 未指定颜色时继续跟随主题功能区点九表面。
         val patch = theme.surfaceDrawable(ThemeSurface.FUNCTION) ?: theme.surfaceDrawable(ThemeSurface.KEY)
         return when {
             patch != null -> InsetDrawable(patch, h, v, h, v)
@@ -1360,25 +1368,26 @@ abstract class BaseKeyboard(
         }
     }
 
-    /** T9 模式有无编码均固定实际末键；键高过大时至少为音节保留一半空间。 */
+    /** 独立功能键组不从符号列表拆取；各键保留完整动作与配色。 */
     private fun showAuxBarLastKey(customKeys: List<KeyDef>) {
         val holder = auxBarLastKeyHolder ?: return
-        val visible = customKeys
-        val last = visible.lastOrNull()
         val keyAdapter = auxBarKeyAdapter
-        if (last == null || keyAdapter == null) {
+        if (customKeys.isEmpty() || keyAdapter == null) {
             clearAuxBarKeyViews(holder)
             holder.visibility = View.GONE
-            auxBarLastKeyDef = null
+            auxBarLastKeyDefs = emptyList()
             auxBarCustomRowHeights = emptyList()
             return
         }
-        auxBarCustomRowHeights = visible.map { it.rowHeightPercent?.takeIf { p -> p in 1f..100f } }
-        if (auxBarLastKeyDef !== last || holder.childCount == 0) {
+        auxBarCustomRowHeights = customKeys.map { it.rowHeightPercent?.takeIf { p -> p in 1f..100f } }
+        val sameDefs = customKeys.size == auxBarLastKeyDefs.size &&
+            customKeys.indices.all { customKeys[it] === auxBarLastKeyDefs[it] }
+        if (!sameDefs || holder.childCount != customKeys.size) {
             clearAuxBarKeyViews(holder)
-            val item = keyAdapter.createItemView(holder, last, visible.lastIndex)
-            holder.addView(item)
-            auxBarLastKeyDef = last
+            customKeys.forEachIndexed { index, key ->
+                holder.addView(keyAdapter.createItemView(holder, key, index))
+            }
+            auxBarLastKeyDefs = customKeys.toList()
         }
         holder.visibility = View.VISIBLE
         relayoutAuxBarLastKeyHolder()
@@ -1421,25 +1430,25 @@ abstract class BaseKeyboard(
         container.removeAllViews()
     }
 
-    /** Prefer the idle key height, while reserving at least half the bar for syllables. */
+    /** 功能键按原行高语义分配，但总高度不侵占符号／音节区的一半以上。 */
     private fun relayoutAuxBarLastKeyHolder() {
         val holder = auxBarLastKeyHolder ?: return
-        if (holder.visibility != View.VISIBLE) return
-        val child = holder.getChildAt(0) ?: return
+        if (holder.visibility != View.VISIBLE || holder.childCount == 0) return
         val total = auxBarInnerContainer?.height ?: 0
-        // The inner container's layout listener will retry after its size becomes available.
         if (total <= 0) return
-        val count = auxBarCustomRowHeights.size
-        if (count == 0) return
-        val h = AuxBarT9Layout.lastKeyHeight(
+        val heights = AuxBarT9Layout.functionKeyHeights(
             total, keyRows.size, auxBarCustomRowHeights,
             rowHeightPercents.lastOrNull() ?: defaultRowHeightPercent(keyRows.size)
         )
-        val lp = child.layoutParams as? LinearLayout.LayoutParams
-            ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h)
-        if (lp.height != h) {
-            lp.height = h
-            child.layoutParams = lp
+        for (index in 0 until holder.childCount) {
+            val child = holder.getChildAt(index)
+            val h = heights.getOrElse(index) { 0 }
+            val lp = child.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, h)
+            if (lp.height != h) {
+                lp.height = h
+                child.layoutParams = lp
+            }
         }
     }
 
@@ -1452,16 +1461,18 @@ abstract class BaseKeyboard(
         val adapter = auxBarScrollableAdapter ?: return
         // A zero-height viewport may persist; its layout listener retries when it gains height.
         if (rv.height <= 0) return
-        if (auxBarConfig?.pinLastKey == true && rv.adapter === auxBarKeyAdapter) {
-            auxBarKeyAdapter?.setVerticalItemHeights(AuxBarT9Layout.idleItemHeights(
-                rv.height, keyRows.size, auxBarT9Keys.map { it.rowHeightPercent }
-            ))
+        val t9 = auxBarConfig?.pinLastKey == true
+        val configuredCount = auxBarConfig?.tabVisibleCount ?: AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT
+        if (t9 && rv.adapter === auxBarSymbolAdapter) {
+            auxBarSymbolAdapter?.let { symbols ->
+                symbols.setVerticalItemHeights(AuxBarT9Layout.itemHeights(rv.height, symbols.itemCount, configuredCount))
+            }
             return
         }
-        // Stroke mode uses exactly five slots, through the same syllable sizing path.
-        val visibleCount = if (showsStrokeControls) 5f
-            else auxBarConfig?.tabVisibleCount ?: AuxBarConfig.DEFAULT_TAB_VISIBLE_COUNT
-        val heights = resolveVerticalAuxBarTabItemHeights(rv.height, adapter.itemCount, visibleCount)
+        // 五类笔画保持原来的五槽；T9 普通音节与符号使用同一可见行数。
+        val visibleCount = if (showsStrokeControls) 5f else configuredCount
+        val heights = if (t9) AuxBarT9Layout.itemHeights(rv.height, adapter.itemCount, visibleCount)
+            else resolveVerticalAuxBarTabItemHeights(rv.height, adapter.itemCount, visibleCount)
         adapter.setVerticalItemHeights(heights)
     }
 
@@ -2136,6 +2147,7 @@ abstract class BaseKeyboard(
             }
         }
         rows.forEach(::visit)
+        auxBarLastKeyHolder?.let(::visit)
     }
 
     private fun syncStickyModifierController() {
@@ -2228,6 +2240,21 @@ abstract class BaseKeyboard(
                     (child as? KeyView)?.updateTheme(newTheme)
                 }
             }
+        }
+        auxBarLastKeyHolder?.let { holder ->
+            for (index in 0 until holder.childCount) {
+                (holder.getChildAt(index).tag as? KeyView)?.updateTheme(newTheme)
+            }
+        }
+        auxBarSymbolAdapter?.updateTheme(newTheme)
+        auxBarScrollableAdapter?.updateTheme(newTheme)
+        auxBarPinnedAdapter?.updateTheme(newTheme)
+        val config = auxBarConfig
+        if (config?.pinLastKey == true &&
+            (config.position == AuxBarPosition.Left || config.position == AuxBarPosition.Right) &&
+            auxBarScrollableRv?.visibility == View.VISIBLE) {
+            auxBarScrollableRv?.background = t9AuxBarBackground()
+            auxBarScrollableRv?.setPadding(0, 0, 0, 0)
         }
 
         onThemeUpdate(newTheme)
@@ -4574,7 +4601,7 @@ abstract class BaseKeyboard(
 }
 
 class AuxBarAdapter(
-    private val theme: Theme,
+    private var theme: Theme,
     private val vMargin: Int,
     private val hMargin: Int,
     private val position: AuxBarPosition,
@@ -4592,6 +4619,14 @@ class AuxBarAdapter(
         if (grouped == value) return
         grouped = value
         boundHolders.keys.toList().forEach { applyThemeStyling(it.view) }
+    }
+
+    fun updateTheme(value: Theme) {
+        theme = value
+        boundHolders.keys.toList().forEach { holder ->
+            holder.label.setTextColor(theme.keyTextColor)
+            applyThemeStyling(holder.view)
+        }
     }
 
     private val keyBorder: Boolean by lazy { ThemeManager.prefs.keyBorder.getValue() }
