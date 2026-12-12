@@ -127,6 +127,10 @@ abstract class KeyView(
 
     /** 柔性反馈：按键绘制时的果冻形变，关闭时为 null。 */
     private var jellyEffect: KeyJellyEffect? = null
+    internal val activeJellyEffect: KeyJellyEffect?
+        get() = jellyEffect?.takeIf { it.isDeformed }
+    private val useRippleForeground: Boolean
+        get() = rippled && jellyEffect == null
 
     internal var themeKeyAddress: String? = null
         set(value) {
@@ -539,7 +543,7 @@ abstract class KeyView(
         setupPressHighlight(
             insetPillDrawable(
                 hMargin, vMargin,
-                if (rippled) Color.WHITE else theme.keyPressHighlightColor
+                if (useRippleForeground) Color.WHITE else theme.keyPressHighlightColor
             ),
             insetPillDrawable(hMargin, vMargin, theme.keyPressHighlightColor)
         )
@@ -557,7 +561,7 @@ abstract class KeyView(
             activatedHighlight != null -> activatedHighlight
             else -> highlightMaskDrawable(theme.keyPressHighlightColor)
         }
-        if (rippled) {
+        if (useRippleForeground) {
             background = null
             val activatedBackground = StateListDrawable().apply {
                 addState(intArrayOf(android.R.attr.state_activated), persistentHighlight)
@@ -815,7 +819,7 @@ abstract class KeyView(
                 setupPressHighlight(
                     insetRadiusDrawable(
                         hInset, vInset, bkgRadius,
-                        if (rippled) Color.WHITE else theme.keyPressHighlightColor
+                        if (useRippleForeground) Color.WHITE else theme.keyPressHighlightColor
                     ),
                     insetRadiusDrawable(hInset, vInset, bkgRadius, theme.keyPressHighlightColor)
                 )
