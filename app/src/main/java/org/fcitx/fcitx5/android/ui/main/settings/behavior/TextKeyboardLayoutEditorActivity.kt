@@ -3550,7 +3550,13 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         container.addView(tabCountSeek)
         container.addView(tabCountValue)
         container.addView(pinLastKeySwitch)
-        container.addView(t9SymbolsButton, LinearLayout.LayoutParams(matchParent, wrapContent))
+        container.addView(
+            t9SymbolsButton,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         container.addView(t9Hint)
 
         // Reuse per-key add/edit/delete, but select a separate backing list in T9 mode.
