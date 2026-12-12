@@ -30,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.fcitx.fcitx5.android.R
@@ -54,6 +55,9 @@ import org.fcitx.fcitx5.android.input.bar.KawaiiBarStateMachine.TransitionEvent.
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarStateMachine.TransitionEvent.PreeditUpdated
 import org.fcitx.fcitx5.android.input.action.ButtonAction
 import org.fcitx.fcitx5.android.input.action.JsAppButtonAction
+import org.fcitx.fcitx5.android.input.action.JsServiceModeButtonAction
+import org.fcitx.fcitx5.android.input.action.TextProcessingAction
+import org.fcitx.fcitx5.android.input.voice.js.JsTextProcessing
 import org.fcitx.fcitx5.android.input.action.executeMacroSteps
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarStateMachine.TransitionEvent.WindowDetached
 import org.fcitx.fcitx5.android.input.bar.ui.CandidateUi
@@ -171,6 +175,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private var clipboardTimeoutJob: Job? = null
     private var clipboardPreviewJob: Job? = null
     private var clipboardPreviewGeneration = 0L
+    private var textProcessingJob: Job? = null
     private var inlineSuggestionJob: Job? = null
     private var inlineSuggestionGeneration = 0L
     private var scopeTornDown = false
@@ -502,6 +507,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 // onImeUpdate 可能先于第一次取 idleUi 到达，建好之后按已知状态补一次。
                 _idleUi!!.buttonsUi.setAsciiMode(asciiMode)
                 setupIdleUiCallbacks(_idleUi!!)
+                updateButtonsState()
             }
             return _idleUi!!
         }
@@ -543,6 +549,17 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             swipeEnabled = true
             swipeThresholdY = dp(resolveHeightDp().toFloat())
             onGestureListener = swipeHideKeyboardCallback
+        }
+        ui.textProcessingPrimaryButton.setOnClickListener {
+            restoreVirtualKeyboardMode()
+            JsTextProcessing.toggle(service)
+        }
+        ui.textProcessingPrimaryButton.setOnLongClickListener { view ->
+            TextProcessingAction.onLongPress(context, service, fcitx, windowManager, view)
+            true
+        }
+        ui.textProcessingKeepOriginalButton.setOnClickListener {
+            JsTextProcessing.cancel(service)
         }
         ui.voiceInputFinishButton.setOnClickListener {
             if (VoiceInputProviderManager.isActive()) {
@@ -801,7 +818,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 )
                 // Static long-press actions are installed above. Dynamic JS App IDs are only
                 // known after reading the saved layout, so bind them while iterating that layout.
-                if (action is JsAppButtonAction && action.hasLongPress) {
+                if ((action is JsAppButtonAction || action is JsServiceModeButtonAction || action == TextProcessingAction) && action.hasLongPress) {
                     ui.buttonsUi.setOnLongClickListener(button.id) { view ->
                         restoreVirtualKeyboardMode()
                         action.onLongPress(context, service, fcitx, windowManager, view)
@@ -979,6 +996,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             }
         )
         IconThemeManager.addOnChangedListener(onIconThemeChangeListener)
+        textProcessingJob?.cancel()
+        textProcessingJob = service.lifecycleScope.launch {
+            JsTextProcessing.changes.collect {
+                if (!scopeTornDown) updateButtonsState()
+            }
+        }
     }
 
     /**
@@ -991,6 +1014,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
      */
     fun onScopeTeardown() {
         scopeTornDown = true
+        textProcessingJob?.cancel()
+        textProcessingJob = null
         invalidateClipboardPreview()
         invalidateInlineSuggestions()
         isClipboardFresh = false
@@ -1169,6 +1194,30 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private fun updateButtonsState() {
         _idleUi?.buttonsUi?.updateButtonsState(service)
+        val ui = _idleUi ?: return
+        currentButtonsConfig.forEach { config ->
+            val action = ButtonAction.fromId(config.id) ?: return@forEach
+            if (action is JsServiceModeButtonAction || action == TextProcessingAction) {
+                ui.buttonsUi.getButton(config.id)?.apply {
+                    val active = action.isActive(service)
+                    setActive(active)
+                    contentDescription = if (active) JsTextProcessing.statusLabel(service)
+                        else config.label ?: context.getString(action.defaultLabelRes)
+                }
+            }
+        }
+        val label = JsTextProcessing.statusLabel(service)
+        if (label == null) {
+            ui.hideTextProcessingStatus()
+        } else {
+            val state = JsTextProcessing.state(service)
+            val primary = when (state) {
+                JsTextProcessing.State.Preview -> R.string.js_text_service_insert_result to R.drawable.ic_baseline_check_24
+                JsTextProcessing.State.Processing -> R.string.js_text_service_resume to R.drawable.ic_baseline_stop_24
+                else -> R.string.js_text_service_process to R.drawable.ic_baseline_arrow_forward_24
+            }
+            ui.showTextProcessingStatus(label, context.getString(primary.first), primary.second)
+        }
     }
 
     fun onKeyboardLayoutSwitched(isNumber: Boolean) {
