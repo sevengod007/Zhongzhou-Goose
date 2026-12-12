@@ -183,8 +183,12 @@ class VerticalAuxBarPinnedKeyTest {
             assertEquals(5, recycler(keyboard).adapter!!.itemCount)
             keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
             layout(keyboard, height)
-            assertEquals(View.GONE, holder(keyboard).visibility)
-            assertEquals(View.GONE, recycler(keyboard).visibility)
+            assertEquals(View.VISIBLE, holder(keyboard).visibility)
+            assertEquals(View.VISIBLE, recycler(keyboard).visibility)
+            assertTrue(recycler(keyboard).adapter is AuxBarKeyAdapter)
+            assertEquals(1, recycler(keyboard).adapter!!.itemCount)
+            assertSame(custom.last().appearance,
+                (holder(keyboard).getChildAt(0).tag as KeyView).def)
         }
     }
 
@@ -218,7 +222,7 @@ class VerticalAuxBarPinnedKeyTest {
         }
     }
 
-    @Test fun strokeFixedKeyRetainsComposeOverrideAndReleasesRegistrationsOnIdle() {
+    @Test fun strokeFixedKeyRetainsComposeOverrideAndItsSingleRegistrationAcrossIdle() {
         val custom = AlphabetKey("x", "!").apply { composeOverride = SymbolKey("?") }
         withKeyboard(keys = { listOf(custom) }, config = {
             AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true, filterMode = CandidateFilterMode.STROKE)
@@ -234,8 +238,11 @@ class VerticalAuxBarPinnedKeyTest {
             assertEquals(listOf("."), actions.map { (it as KeyAction.FcitxKeyAction).act })
             keyboard.onCompositionStateChanged(false)
             keyboard.updateStrokeFilter(StrokeFilterState(available = true), hasPreedit = false)
-            assertEquals(View.GONE, holder(keyboard).visibility)
-            assertTrue(ReflectionHelpers.getField<List<*>>(keyboard, "composeAwareKeys").isEmpty())
+            assertEquals(View.VISIBLE, holder(keyboard).visibility)
+            assertEquals(View.GONE, recycler(keyboard).visibility)
+            val idle = holder(keyboard).getChildAt(0).tag as KeyView
+            assertEquals("x", (idle.def as KeyDef.Appearance.Text).displayText)
+            assertEquals(1, ReflectionHelpers.getField<List<*>>(keyboard, "composeAwareKeys").size)
         }
     }
 
@@ -432,7 +439,9 @@ class VerticalAuxBarPinnedKeyTest {
             keyboard.onCompositionStateChanged(false)
             assertNotSame(composed, container.tag)
             keyboard.updateAuxBarActions(emptyList())
-            assertTrue(ReflectionHelpers.getField<List<*>>(keyboard, "composeAwareKeys").isEmpty())
+            assertSame(container, holder(keyboard).getChildAt(0))
+            assertEquals(View.VISIBLE, holder(keyboard).visibility)
+            assertEquals(1, ReflectionHelpers.getField<List<*>>(keyboard, "composeAwareKeys").size)
         }
     }
 

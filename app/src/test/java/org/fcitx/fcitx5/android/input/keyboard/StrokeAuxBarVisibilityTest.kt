@@ -112,12 +112,30 @@ class StrokeAuxBarVisibilityTest {
 
     private fun assertFallback(keyboard: BaseKeyboard, layout: Layout) {
         assertStrokeHidden(keyboard)
-        assertNoLastKey(keyboard)
+        val verticalT9 = layout.config.pinLastKey &&
+            (layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right)
+        if (!verticalT9 || layout.keys.isEmpty()) assertNoLastKey(keyboard)
         assertEquals(0, pinnedRecycler(keyboard).adapter!!.itemCount)
         val tabAdapter = ReflectionHelpers.getField<AuxBarAdapter>(keyboard, "auxBarScrollableAdapter")
         assertEquals("stale syllables must not replace idle keys", 0, tabAdapter.itemCount)
         val container = customContainer(keyboard)
-        val items = if (container != null) {
+        val items = if (verticalT9) {
+            container?.let {
+                assertEquals(View.GONE, it.visibility)
+                assertEquals(0, it.childCount)
+            }
+            val rv = recycler(keyboard)
+            assertSame(ReflectionHelpers.getField<AuxBarKeyAdapter>(keyboard, "auxBarKeyAdapter"), rv.adapter)
+            assertEquals((layout.keys.size - 1).coerceAtLeast(0), rv.adapter!!.itemCount)
+            assertEquals(if (layout.keys.size > 1) View.VISIBLE else View.GONE, rv.visibility)
+            val fixed = if (layout.keys.isEmpty()) emptyList() else {
+                val holder = requireNotNull(lastKeyHolder(keyboard))
+                assertEquals(View.VISIBLE, holder.visibility)
+                assertEquals(1, holder.childCount)
+                listOf(holder.getChildAt(0))
+            }
+            boundItems(rv) + fixed
+        } else if (container != null) {
             assertEquals(View.GONE, recycler(keyboard).visibility)
             assertEquals(View.VISIBLE, container.visibility)
             (0 until container.childCount).map { container.getChildAt(it) }
@@ -163,7 +181,7 @@ class StrokeAuxBarVisibilityTest {
         val labels = strokeItems.flatMap { visibleViews(it) }.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
         assertEquals(listOf("㇐", "㇑", "㇓", "㇔", "㇖"), labels.map { it.text.toString() })
         val vertical = layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right
-        val last = layout.keys.take(layout.rows.size).lastOrNull()?.takeIf { vertical && layout.config.pinLastKey }
+        val last = layout.keys.lastOrNull()?.takeIf { vertical && layout.config.pinLastKey }
         val fixedKey = if (last != null) {
             val holder = requireNotNull(lastKeyHolder(keyboard))
             assertEquals(View.VISIBLE, holder.visibility)
@@ -191,9 +209,16 @@ class StrokeAuxBarVisibilityTest {
         fun labels(recycler: RecyclerView) = boundItems(recycler).flatMap { item ->
             visibleViews(item).filterIsInstance<TextView>().map { it.text.toString() }
         }
-        assertEquals(syllables.map { it.text }, labels(rv))
-        assertEquals(View.VISIBLE, pinnedRecycler(keyboard).visibility)
-        assertEquals(pinned.map { it.text }, labels(pinnedRecycler(keyboard)))
+        val vertical = layout.config.position == AuxBarPosition.Left || layout.config.position == AuxBarPosition.Right
+        if (vertical && layout.config.pinLastKey) {
+            assertEquals((syllables + pinned).map { it.text }, labels(rv))
+            assertEquals(View.GONE, pinnedRecycler(keyboard).visibility)
+            assertEquals(0, pinnedRecycler(keyboard).adapter!!.itemCount)
+        } else {
+            assertEquals(syllables.map { it.text }, labels(rv))
+            assertEquals(View.VISIBLE, pinnedRecycler(keyboard).visibility)
+            assertEquals(pinned.map { it.text }, labels(pinnedRecycler(keyboard)))
+        }
         customContainer(keyboard)?.let { assertEquals(View.GONE, it.visibility) }
         lastKeyHolder(keyboard)?.let { holder ->
             assertEquals(View.VISIBLE, holder.visibility)

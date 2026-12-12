@@ -3414,7 +3414,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 it.visibility = if (pinyin && vertical) View.VISIBLE else View.GONE
                 it.isEnabled = pinyin && vertical
             }
-            // pinLastKey keeps its existing vertical-only product semantics in both modes.
+            // T9 模式仍是左/右侧栏选项；保存键沿用 pin_last_key，兼容现有布局。
             pinLastKeySwitch.isEnabled = vertical
             pinLastKeySwitch.alpha = a
         }
