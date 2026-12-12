@@ -4,7 +4,11 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -29,6 +33,9 @@ import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
+import org.fcitx.fcitx5.android.data.theme.ThemeSurface
+import org.fcitx.fcitx5.android.data.theme.ThemeSurfaceImage
+import org.fcitx.fcitx5.android.data.theme.surfaceDrawable
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.editor.EditorApplicationShadow
 import org.junit.Assert.*
 import org.junit.Test
@@ -38,7 +45,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 import java.time.Duration
 
 /** Real activity/ViewRoot/RecyclerView regressions; no replacement Android or adapter stubs. */
@@ -66,6 +75,7 @@ class AuxiliaryT9ModeTest {
         filterMode: CandidateFilterMode = CandidateFilterMode.PINYIN,
         symbols: List<String> = List(15) { if (it == 0) "整行符号……" else "符号$it" },
         backgroundColor: Int? = null,
+        backgroundColorRef: String? = null,
         block: (BaseKeyboard) -> Unit
     ) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
@@ -88,7 +98,8 @@ class AuxiliaryT9ModeTest {
             val rows = List(4) { listOf(AlphabetKey("q", "!", popup = emptyArray())) }
             val keyboard = object : BaseKeyboard(activity.get(), ThemePreset.PixelLight,
                 { rows }, { AuxBarConfig(position, 15f, visibleCount, pin, filterMode,
-                    t9 = AuxBarT9Config(symbols = symbols, backgroundColor = backgroundColor)) }, { keys }) {
+                    t9 = AuxBarT9Config(symbols = symbols, backgroundColor = backgroundColor,
+                        backgroundColorRef = backgroundColorRef)) }, { keys }) {
                 override fun currentLayoutSignature() = "auxiliary-t9-mode-regression"
             }
             val host = FrameLayout(activity.get())
@@ -327,6 +338,147 @@ class AuxiliaryT9ModeTest {
                 }
             }
         } finally { stroke.setValue(oldStroke) }
+    }
+
+    @Test fun themeReferenceTracksUpdatesAndTransparentZeroWithoutRecoloringFunctions() {
+        val transparent = ThemePreset.PixelDark.copy(keyBackgroundColor = 0)
+        for (side in sides) {
+            val custom = customKeys(2)
+            withKeyboard(side, custom, backgroundColor = 0xff123456.toInt(),
+                backgroundColorRef = "theme:keyBackgroundColor") { keyboard ->
+                val fixed = fixedKeys(keyboard)
+                for (theme in listOf(ThemePreset.PixelLight, transparent, ThemePreset.PixelLight)) {
+                    keyboard.updateTheme(theme)
+                    settle()
+                    for (count in listOf(0, 12, 0)) {
+                        tabs(keyboard, count)
+                        val background = recycler(keyboard).background
+                        assertTrue(background is InsetDrawable)
+                        val fill = (background as InsetDrawable).drawable as GradientDrawable
+                        assertEquals("Resolve against the current theme, even when its color is 0",
+                            theme.keyBackgroundColor, fill.color!!.defaultColor)
+                        assertFunctions(keyboard, custom)
+                        fixed.forEachIndexed { i, key -> assertSame(key, fixedKeys(keyboard)[i]) }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun invalidReferencesKeepStaticFallbackIncludingTransparentZero() {
+        for (ref in listOf("theme:missing", "missing_android_color")) {
+            for (color in listOf(0, 0x40123456)) {
+                withKeyboard(AuxBarPosition.Left, customKeys(1), backgroundColor = color,
+                    backgroundColorRef = ref) { keyboard ->
+                    for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                        keyboard.updateTheme(theme)
+                        settle()
+                        for (count in listOf(0, 12, 0)) {
+                            tabs(keyboard, count)
+                            val background = recycler(keyboard).background
+                            assertTrue("Invalid references must retain the explicit static surface", background is InsetDrawable)
+                            val fill = (background as InsetDrawable).drawable as GradientDrawable
+                            assertEquals(color, fill.color!!.defaultColor)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun monetReferenceUsesSystemColorOrStaticFallbackOnOlderSdk() {
+        val context = RuntimeEnvironment.getApplication()
+        val ref = "system_accent1_500"
+        val resourceId = context.resources.getIdentifier(ref, "color", "android")
+        if (android.os.Build.VERSION.SDK_INT >= 31) assertNotEquals(0, resourceId)
+        else assertEquals(0, resourceId)
+        val fallback = 0x40123456
+        val expected = if (resourceId == 0) fallback else context.getColor(resourceId)
+        withKeyboard(AuxBarPosition.Right, customKeys(1), backgroundColor = fallback,
+            backgroundColorRef = ref) { keyboard ->
+            for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                keyboard.updateTheme(theme)
+                settle()
+                for (count in listOf(0, 12, 0)) {
+                    tabs(keyboard, count)
+                    val background = recycler(keyboard).background
+                    assertTrue(background is InsetDrawable)
+                    val fill = (background as InsetDrawable).drawable as GradientDrawable
+                    assertEquals(expected, fill.color!!.defaultColor)
+                }
+            }
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun unresolvedOrUnsetReferencesKeepOriginalThemeSurfaceFallback() {
+        val file = File.createTempFile("t9-surface-", ".9.png", RuntimeEnvironment.getApplication().cacheDir)
+        val markers = Bitmap.createBitmap(5, 5, Bitmap.Config.ARGB_8888)
+        try {
+            for (y in 1..3) for (x in 1..3) markers.setPixel(x, y, Color.CYAN)
+            markers.setPixel(2, 0, Color.BLACK)
+            markers.setPixel(0, 2, Color.BLACK)
+            file.outputStream().use { assertTrue(markers.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            assertTrue(ThemeSurfaceImage.isNinePatch(file.path))
+            val base = ThemePreset.PixelLight.deriveCustomNoBackground("t9-ref-fallback")
+            for (ref in listOf(null, "theme:missing", "missing_android_color")) {
+                withKeyboard(AuxBarPosition.Left, customKeys(1), backgroundColorRef = ref) { keyboard ->
+                    for (surface in listOf(ThemeSurface.FUNCTION, ThemeSurface.KEY)) {
+                        val theme = base.copy(surfaceImages = mapOf(surface to file.path))
+                        keyboard.updateTheme(theme)
+                        settle()
+                        for (count in listOf(0, 12, 0)) {
+                            tabs(keyboard, count)
+                            val background = recycler(keyboard).background
+                            assertTrue(background is InsetDrawable)
+                            val actual = (background as InsetDrawable).drawable
+                            assertNotNull(actual)
+                            assertEquals(theme.surfaceDrawable(surface)!!.javaClass, actual!!.javaClass)
+                            assertFalse(actual is GradientDrawable)
+                        }
+                    }
+                    keyboard.updateTheme(base)
+                    settle()
+                    assertTrue("Without a patch keep the original bordered/shadowed theme surface",
+                        recycler(keyboard).background is android.graphics.drawable.LayerDrawable)
+                    ThemeManager.prefs.keyBorder.setValue(false)
+                    keyboard.updateTheme(base)
+                    settle()
+                    val fill = (recycler(keyboard).background as InsetDrawable).drawable as GradientDrawable
+                    assertEquals(Color.TRANSPARENT, fill.color!!.defaultColor)
+                }
+            }
+        } finally {
+            markers.recycle()
+            file.delete()
+        }
+    }
+
+    @Test fun disabledT9IgnoresStoredReferenceAndStaticBackground() {
+        for (side in sides) {
+            val custom = customKeys(2)
+            withKeyboard(side, custom, pin = false, backgroundColor = 0,
+                backgroundColorRef = "theme:accentKeyBackgroundColor") { keyboard ->
+                for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                    keyboard.updateTheme(theme)
+                    settle()
+                    for (count in listOf(0, 12, 0)) {
+                        tabs(keyboard, count)
+                        assertEquals(View.GONE, holder(keyboard).visibility)
+                        assertNull("Stored T9 background must not leak into ordinary idle keys", legacy(keyboard).background)
+                        assertNull("Stored T9 background must not leak into ordinary syllables", recycler(keyboard).background)
+                        if (count == 0) {
+                            keysIn(legacy(keyboard)).forEach { key ->
+                                assertFalse(key.usesSharedAuxBarBackground)
+                                assertNotNull(appearance(key).background)
+                            }
+                        } else visibleItems(recycler(keyboard)).forEach { assertNotNull(it.background) }
+                    }
+                }
+            }
+        }
     }
 
     @Test fun emptySymbolsAndFunctionKeysRemainTrulyEmptyAcrossModes() {

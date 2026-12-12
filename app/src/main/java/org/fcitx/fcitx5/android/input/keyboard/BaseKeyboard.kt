@@ -1350,8 +1350,11 @@ abstract class BaseKeyboard(
         val h = dp((if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin).getValue())
         val v = dp((if (landscape) prefs.keyVerticalMarginLandscape else prefs.keyVerticalMargin).getValue())
         val radius = dp(prefs.auxBarRadius.getValue().toFloat())
-        // 显式色（包括透明 0）优先于点九贴图和主题的无边框选项。
-        auxBarConfig?.t9?.backgroundColor?.let { color ->
+        // 显式色和颜色引用（包括透明 0）优先于点九贴图和主题的无边框选项。
+        val color = auxBarConfig?.t9?.let { t9 ->
+            LayoutKeyColorResolver.resolve(context, theme, t9.backgroundColor, t9.backgroundColorRef)
+        }
+        color?.let {
             // A theme shadow is an opaque full-size layer, not just an edge. Putting it
             // behind an alpha fill would turn explicit transparency into a dark block.
             return insetRadiusDrawable(h, v, radius, color)

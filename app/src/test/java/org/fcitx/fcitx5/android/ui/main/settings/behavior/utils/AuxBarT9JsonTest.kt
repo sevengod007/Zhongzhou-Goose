@@ -46,6 +46,51 @@ class AuxBarT9JsonTest {
         assertEquals("old", ((saved["keys"] as JsonArray).single() as JsonObject)["label"]!!.jsonPrimitive.content)
     }
 
+    @Test fun oldT9BackgroundWithoutReferenceKeepsItsJsonShape() {
+        for (color in listOf(null, 0, 0xff123456.toInt())) {
+            val oldT9 = JsonObject(linkedMapOf(
+                "symbols" to JsonArray(listOf(JsonPrimitive("……"))),
+                "background_color" to (color?.let(::JsonPrimitive) ?: JsonNull),
+                "keys" to JsonArray(emptyList())
+            ))
+            val loaded = LayoutJsonUtils.readAuxBarT9Config(JsonObject(mapOf("t9" to oldT9)))!!
+            assertEquals(AuxBarT9Config(listOf("……"), color, emptyList()), loaded)
+            assertNull(loaded.backgroundColorRef)
+            assertEquals(oldT9, LayoutJsonUtils.auxBarT9ConfigToJson(loaded))
+        }
+    }
+
+    @Test fun referencesAndStaticFallbackRoundTripWithoutChangingLegacyKeys() {
+        val old = listOf(mapOf<String, Any?>("type" to "SymbolKey", "label" to "legacy"))
+        for (ref in listOf("theme:keyBackgroundColor", "system_accent1_500", "theme:missing", "missing_android_color")) {
+            for (color in listOf(null, 0, 0xff123456.toInt())) {
+                val content = AuxBarT9Config(listOf("……"), color, emptyList(), ref)
+                val saved = save(AuxBarConfig(AuxBarPosition.Right, 15f, t9 = content), old)
+                val t9 = saved["t9"] as JsonObject
+                assertEquals(JsonPrimitive(ref), t9["background_color_ref"])
+                assertEquals(color?.let(::JsonPrimitive) ?: JsonNull, t9["background_color"])
+                assertEquals(content, LayoutJsonUtils.readAuxBarT9Config(saved))
+                assertEquals("legacy", ((saved["keys"] as JsonArray).single() as JsonObject)["label"]!!.jsonPrimitive.content)
+            }
+        }
+    }
+
+    @Test fun missingBlankAndMalformedReferencesNormalizeToNullAndAreOmitted() {
+        for (element in listOf(JsonNull, JsonPrimitive(""), JsonPrimitive(" \t\r\n"),
+            JsonPrimitive(123), JsonPrimitive(true), JsonArray(emptyList()), JsonObject(emptyMap()))) {
+            val t9 = JsonObject(mapOf("background_color" to JsonPrimitive(0), "background_color_ref" to element))
+            val loaded = LayoutJsonUtils.readAuxBarT9Config(JsonObject(mapOf("t9" to t9)))!!
+            assertNull(loaded.backgroundColorRef)
+            assertEquals(0, loaded.backgroundColor)
+            assertFalse(LayoutJsonUtils.auxBarT9ConfigToJson(loaded).containsKey("background_color_ref"))
+        }
+        assertNull(LayoutJsonUtils.readAuxBarT9Config(aux("{\"t9\":{}}"))!!.backgroundColorRef)
+        for (ref in listOf(null, "", " \t\r\n")) {
+            val saved = LayoutJsonUtils.auxBarT9ConfigToJson(AuxBarT9Config(backgroundColorRef = ref))
+            assertFalse(saved.containsKey("background_color_ref"))
+        }
+    }
+
     @Test fun missingMalformedAndMixedFieldsAreSafeAndExplicitEmptiesStayEmpty() {
         for (text in listOf("{}", "{\"t9\":null}", "{\"t9\":5}", "{\"t9\":[]}")) {
             assertNull(LayoutJsonUtils.readAuxBarT9Config(aux(text)))

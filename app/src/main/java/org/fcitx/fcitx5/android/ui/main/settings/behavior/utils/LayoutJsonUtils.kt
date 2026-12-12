@@ -49,12 +49,14 @@ object LayoutJsonUtils {
         } ?: AuxBarT9Config.DEFAULT_SYMBOLS
         val backgroundColor = (t9["background_color"] as? JsonPrimitive)
             ?.takeUnless { it.isString }?.intOrNull
+        val backgroundColorRef = (t9["background_color_ref"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
         val keys = (t9["keys"] as? JsonArray)?.let { array ->
             // Filter invalid elements before the generic row parser (including its log path).
             parseLayoutRows(JsonArray(listOf(JsonArray(array.filterIsInstance<JsonObject>()))))
                 .firstOrNull()
         } ?: emptyList()
-        return AuxBarT9Config(symbols, backgroundColor, keys).immutableCopy()
+        return AuxBarT9Config(symbols, backgroundColor, keys, backgroundColorRef).immutableCopy()
     }
 
     /** Always write both lists, including explicit empties, and preserve transparent Int 0. */
@@ -65,7 +67,11 @@ object LayoutJsonUtils {
             "keys" to JsonArray(config.keys.map { key ->
                 JsonObject(key.mapValues { (_, value) -> convertToJsonProperty(value) })
             })
-        )
+        ).apply {
+            config.backgroundColorRef?.takeIf { it.isNotBlank() }?.let {
+                put("background_color_ref", JsonPrimitive(it))
+            }
+        }
     )
 
     /** Presence matters: explicit null/invalid values reset to pinyin instead of inheriting. */

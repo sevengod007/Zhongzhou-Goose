@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.ui.main.settings.behavior
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.View
@@ -9,9 +11,12 @@ import android.view.inspector.WindowInspector
 import android.widget.EditText
 import android.widget.TextView
 import androidx.core.view.descendants
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.material.materialswitch.MaterialSwitch
+import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.config.UserConfigFiles
 import org.fcitx.fcitx5.android.input.keyboard.AuxBarConfig
@@ -46,6 +51,91 @@ class AuxBarT9SettingsUiTest {
         return (field(adapter, "keys") as List<*>).map { (it as Map<*, *>)["main"] }
     }
 
+    private fun select(tag: String, position: Int) {
+        val spinner = tagged(tag) as MaterialSpinner
+        spinner.setSelection(position)
+        spinner.onItemSelectedListener!!.onItemSelected(spinner, null, position, position.toLong())
+    }
+
+    private fun keyRow(page: TextKeyboardLayoutEditorActivity) =
+        requireNotNull(field(page, "auxBarDialogKeysRv")) as RecyclerView
+
+    /** Layout real RecyclerView holders synchronously; do not manufacture unbound adapter views. */
+    private fun chip(page: TextKeyboardLayoutEditorActivity, position: Int): TextView {
+        val row = keyRow(page)
+        assertTrue("Dialog must be shown before measuring its chip row", row.width > 0)
+        (row.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, 0)
+        row.measure(
+            View.MeasureSpec.makeMeasureSpec(row.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        )
+        row.layout(row.left, row.top, row.left + row.measuredWidth, row.top + row.measuredHeight)
+        return requireNotNull(row.findViewHolderForAdapterPosition(position)).itemView as TextView
+    }
+
+    private fun assertRow(page: TextKeyboardLayoutEditorActivity, symbols: Boolean, keys: List<String>, enabled: Boolean = true) {
+        val row = keyRow(page)
+        val offset = if (symbols) 1 else 0
+        assertEquals(LinearLayoutManager.HORIZONTAL, (row.layoutManager as LinearLayoutManager).orientation)
+        assertEquals(keys.size + offset + 1, row.adapter!!.itemCount)
+        assertEquals(keys, keyLabels(page))
+        for (position in 0 until row.adapter!!.itemCount) {
+            val item = chip(page, position)
+            assertEquals(enabled, item.isEnabled)
+            assertEquals(enabled, item.isClickable)
+            assertEquals(enabled && position >= offset && position < offset + keys.size, item.isLongClickable)
+            if (symbols && position == 0) {
+                assertEquals("aux_t9_symbols_button", item.tag)
+                val symbolsCount = (field(page, "dataManager") as LayoutDataManager)
+                    .getLayoutAuxBarT9Config("rime").symbols.size
+                assertEquals(page.getString(R.string.text_keyboard_layout_aux_bar_t9_symbols_count,
+                    symbolsCount), item.text.toString())
+                assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, item.layoutParams.width)
+                val density = page.resources.displayMetrics.density
+                assertTrue(item.measuredWidth >= (112 * density).toInt())
+                assertTrue(item.measuredWidth <= (160 * density + 1).toInt())
+                assertTrue(item.measuredHeight >= (48 * density).toInt())
+                assertTrue("Symbols must not consume the full row", item.measuredWidth < row.width)
+            } else {
+                assertNull(item.tag)
+                assertEquals(if (position == offset + keys.size) "+" else keys[position - offset], item.text.toString())
+            }
+        }
+        chip(page, 0) // Return to the symbols entry for WindowInspector tag lookups.
+        if (!symbols) assertNull(row.findViewWithTag<View>("aux_t9_symbols_button"))
+    }
+
+    /** Observe the actual chip launch intent without opening another activity or editing data. */
+    private fun captureKeyLaunch(click: () -> Unit): Intent {
+        var launched: Intent? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.component?.className != KeyEditorActivity::class.java.name) return null
+                launched = Intent(intent)
+                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            click()
+            return requireNotNull(launched) { "Chip must launch the real key editor" }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    private fun saveKey(main: String, index: Int? = null) = Intent()
+        .putExtra(KeyEditorActivity.EXTRA_RESULT_ACTION, KeyEditorActivity.RESULT_ACTION_SAVE)
+        .putExtra(KeyEditorActivity.EXTRA_RESULT_KEY_DATA, hashMapOf<String, Any?>("type" to "AlphabetKey", "main" to main))
+        .apply { index?.let { putExtra(KeyEditorActivity.EXTRA_KEY_INDEX, it) } }
+
+    private fun withT9Keys(manager: LayoutDataManager, vararg names: String) {
+        val config = manager.getLayoutAuxBarConfig("rime")!!
+        manager.setLayoutAuxBarConfig("rime", config.copy(t9 = manager.getLayoutAuxBarT9Config("rime").copy(
+            keys = names.map { mapOf<String, Any?>("type" to "AlphabetKey", "main" to it) }
+        )))
+    }
+
     private fun exercise(configured: Boolean = true, block: (TextKeyboardLayoutEditorActivity, LayoutDataManager) -> Unit) {
         val context = instrumentation.targetContext
         val profile = "aux-t9-ui-${UUID.randomUUID()}"
@@ -74,7 +164,8 @@ class AuxBarT9SettingsUiTest {
                 if (!loaded) SystemClock.sleep(50)
             }
             assertTrue("Editor did not load", loaded)
-            onMain { block(page, field(page, "dataManager") as LayoutDataManager) }
+            val manager = field(page, "dataManager") as LayoutDataManager
+            block(page, manager) // The test controls main-thread steps and can wait for real dialog layout.
             assertEquals("UI edits must not implicitly save to disk", fixture, file.readText())
         } finally {
             onMain { activity?.finish(); prefs.setValue(previous) }
@@ -82,79 +173,233 @@ class AuxBarT9SettingsUiTest {
         }
     }
 
-    @Test fun togglingT9RestoresSeparateListsAndStrokeKeepsMergedCountWithHalfSteps() = exercise { page, manager ->
-        call(page, "openAuxBarDialog")
-        val window = root("aux_bar_t9_switch")
-        val toggle = tagged("aux_bar_t9_switch") as MaterialSwitch
-        val count = tagged("aux_bar_merged_count") as SettingsSlider
-        assertFalse("Old list must not be copied", keyLabels(page).contains("legacy"))
-        assertTrue(manager.getLayoutAuxBarT9Config("rime").keys.isEmpty())
-        assertEquals(12, count.max)
-        for (step in 0..12) {
-            count.progress = step
-            assertTrue(labels(window).contains("显示${(step + 6) / 2f}项"))
+    @Test fun togglingT9RestoresSeparateListsAndStrokeKeepsVisibleCountWithHalfSteps() = exercise { page, manager ->
+        onMain { call(page, "openAuxBarDialog") }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val window = root("aux_bar_t9_switch")
+            val toggle = tagged("aux_bar_t9_switch") as MaterialSwitch
+            val count = tagged("aux_bar_visible_count") as SettingsSlider
+            assertRow(page, symbols = true, keys = emptyList())
+            assertFalse("Old list must not be copied", keyLabels(page).contains("legacy"))
+            assertTrue(manager.getLayoutAuxBarT9Config("rime").keys.isEmpty())
+            assertEquals(12, count.max)
+            for (step in 0..12) {
+                count.progress = step
+                assertTrue(labels(window).contains(page.getString(
+                    R.string.text_keyboard_layout_aux_bar_tab_count_value, (step + 6) / 2f)))
+            }
+            select("aux_bar_filter_mode", 1)
+            assertEquals(View.VISIBLE, count.visibility)
+            toggle.isChecked = false
+            assertRow(page, symbols = false, keys = listOf("legacy"))
+            assertEquals(View.GONE, count.visibility)
+            toggle.isChecked = true
+            assertRow(page, symbols = true, keys = emptyList())
+            select("aux_bar_position", 3)
+            assertRow(page, symbols = true, keys = emptyList(), enabled = false)
+            assertTrue(toggle.isChecked)
+            button(window, android.R.id.button1)
+            assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
+            assertTrue(manager.getLayoutAuxBarConfig("rime")!!.pinLastKey)
+            assertEquals(CandidateFilterMode.STROKE, manager.getLayoutCandidateFilterMode("rime"))
         }
-        val filter = tagged("aux_bar_filter_mode") as MaterialSpinner
-        filter.setSelection(1)
-        filter.onItemSelectedListener!!.onItemSelected(filter, null, 1, 1L)
-        assertEquals(View.VISIBLE, count.visibility)
-        toggle.isChecked = false
-        assertTrue(keyLabels(page).contains("legacy"))
-        assertEquals(View.GONE, count.visibility)
-        toggle.isChecked = true
-        assertFalse(keyLabels(page).contains("legacy"))
-        val positions = tagged("aux_bar_position") as MaterialSpinner
-        positions.setSelection(3)
-        positions.onItemSelectedListener!!.onItemSelected(positions, null, 3, 3L)
-        assertFalse(tagged("aux_t9_symbols_button").isEnabled)
-        assertTrue(toggle.isChecked)
-        button(window, android.R.id.button1)
-        assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
-        assertTrue(manager.getLayoutAuxBarConfig("rime")!!.pinLastKey)
-        assertEquals(CandidateFilterMode.STROKE, manager.getLayoutCandidateFilterMode("rime"))
     }
 
     @Test fun symbolCancelIsCleanAndConfirmSurvivesParentCommitFromAnUnconfiguredBar() = exercise(false) { page, manager ->
-        call(page, "openAuxBarDialog")
-        val parent = root("aux_bar_t9_switch")
-        val positions = tagged("aux_bar_position") as MaterialSpinner
-        positions.setSelection(2)
-        positions.onItemSelectedListener!!.onItemSelected(positions, null, 2, 2L)
-        (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = true
-        tagged("aux_t9_symbols_button").performClick()
-        val symbols = tagged(AuxBarT9SymbolsDialog.SYMBOLS_INPUT_TAG) as EditText
-        symbols.setText("not saved")
-        button(symbols.rootView, android.R.id.button2)
-        assertNull(manager.getLayoutAuxBarConfig("rime"))
-        tagged("aux_t9_symbols_button").performClick()
-        val edited = tagged(AuxBarT9SymbolsDialog.SYMBOLS_INPUT_TAG) as EditText
-        edited.setText(" … \n\n :-) \n")
-        button(edited.rootView, android.R.id.button1)
-        assertEquals(AuxBarPosition.Right, manager.getLayoutAuxBarConfig("rime")!!.position)
-        button(parent, android.R.id.button1)
-        assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
-        assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
-        assertTrue(manager.hasChanges())
+        onMain {
+            call(page, "openAuxBarDialog")
+            select("aux_bar_position", 2)
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = true
+        }
+        instrumentation.waitForIdleSync()
+        lateinit var parent: View
+        onMain {
+            parent = root("aux_bar_t9_switch")
+            assertRow(page, symbols = true, keys = emptyList())
+            chip(page, 0).performClick()
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val symbols = tagged(AuxBarT9SymbolsDialog.SYMBOLS_INPUT_TAG) as EditText
+            symbols.setText("not saved")
+            button(symbols.rootView, android.R.id.button2)
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertNull(manager.getLayoutAuxBarConfig("rime"))
+            chip(page, 0).performClick()
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val edited = tagged(AuxBarT9SymbolsDialog.SYMBOLS_INPUT_TAG) as EditText
+            edited.setText(" … \n\n :-) \n")
+            button(edited.rootView, android.R.id.button1)
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertEquals(AuxBarPosition.Right, manager.getLayoutAuxBarConfig("rime")!!.position)
+            assertRow(page, symbols = true, keys = emptyList())
+            assertEquals(page.getString(R.string.text_keyboard_layout_aux_bar_t9_symbols_count, 2), chip(page, 0).text.toString())
+            button(parent, android.R.id.button1)
+            assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
+            assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
+            assertTrue(manager.hasChanges())
+        }
+    }
+
+    @Test fun compactSymbolsChipIsFirstInTheRealHorizontalFunctionKeyRow() = exercise { page, manager ->
+        onMain {
+            withT9Keys(manager, "one", "two")
+            call(page, "openAuxBarDialog")
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertRow(page, symbols = true, keys = listOf("one", "two"))
+            val row = keyRow(page)
+            val symbols = chip(page, 0)
+            val firstKey = requireNotNull(row.findViewHolderForAdapterPosition(1)).itemView
+            assertSame(row, symbols.parent)
+            assertSame(row, firstKey.parent)
+            assertTrue("Symbols must be wider than an ordinary short key", symbols.width > firstKey.width)
+            if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                assertTrue(symbols.left >= firstKey.right)
+            } else {
+                assertTrue(symbols.right <= firstKey.left)
+            }
+            assertTrue("Entries must share the same horizontal row",
+                symbols.top < firstKey.bottom && firstKey.top < symbols.bottom)
+            val container = row.parent as ViewGroup
+            val title = container.getChildAt(container.indexOfChild(row) - 1) as TextView
+            assertEquals(page.getString(R.string.text_keyboard_layout_aux_bar_t9_keys_title), title.text.toString())
+            assertTrue(title.bottom <= row.top)
+            assertEquals(1, (root("aux_bar_t9_switch") as ViewGroup).descendants.count { it.tag == "aux_t9_symbols_button" })
+            val before = manager.getLayoutAuxBarT9Config("rime")
+            assertFalse(symbols.performLongClick())
+            assertEquals(before, manager.getLayoutAuxBarT9Config("rime"))
+        }
+    }
+
+    @Test fun functionAndPlusClicksUseRealIndicesAndDeleteNeverTargetsSymbols() = exercise { page, manager ->
+        onMain {
+            withT9Keys(manager, "one", "two")
+            call(page, "openAuxBarDialog")
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertRow(page, symbols = true, keys = listOf("one", "two"))
+            for (index in 0..1) {
+                val intent = captureKeyLaunch { chip(page, index + 1).performClick() }
+                assertEquals(index, intent.getIntExtra(KeyEditorActivity.EXTRA_KEY_INDEX, -1))
+                @Suppress("DEPRECATION")
+                val data = intent.getSerializableExtra(KeyEditorActivity.EXTRA_KEY_DATA) as Map<*, *>
+                assertEquals(listOf("one", "two")[index], data["main"])
+            }
+            val add = captureKeyLaunch { chip(page, 3).performClick() }
+            assertFalse(add.hasExtra(KeyEditorActivity.EXTRA_KEY_INDEX))
+            call(page, "applyAuxBarKeyEditorResult", saveKey("three"), "rime", true)
+            assertRow(page, symbols = true, keys = listOf("one", "two", "three"))
+            call(page, "applyAuxBarKeyEditorResult", saveKey("edited", 1), "rime", true)
+            assertRow(page, symbols = true, keys = listOf("one", "edited", "three"))
+            assertTrue(chip(page, 1).performLongClick())
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val parent = root("aux_bar_t9_switch")
+            val confirmation = WindowInspector.getGlobalWindowViews().first {
+                it !== parent && it.findViewById<View>(android.R.id.button1)?.isShown == true
+            }
+            button(confirmation, android.R.id.button1)
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertRow(page, symbols = true, keys = listOf("edited", "three"))
+            assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
+            assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
+            val first = captureKeyLaunch { chip(page, 1).performClick() }
+            assertEquals(0, first.getIntExtra(KeyEditorActivity.EXTRA_KEY_INDEX, -1))
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = false
+            assertRow(page, symbols = false, keys = listOf("legacy"))
+            val legacy = captureKeyLaunch { chip(page, 0).performClick() }
+            assertEquals(0, legacy.getIntExtra(KeyEditorActivity.EXTRA_KEY_INDEX, -1))
+            assertFalse(captureKeyLaunch { chip(page, 1).performClick() }.hasExtra(KeyEditorActivity.EXTRA_KEY_INDEX))
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = true
+            assertRow(page, symbols = true, keys = listOf("edited", "three"))
+        }
+    }
+
+    @Test fun filtersAndAllBarPositionsKeepDisabledT9DraftAndRestoreBothLists() = exercise { page, manager ->
+        onMain {
+            withT9Keys(manager, "one")
+            call(page, "openAuxBarDialog")
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val before = manager.getLayoutAuxBarT9Config("rime")
+            val toggle = tagged("aux_bar_t9_switch") as MaterialSwitch
+            for (mode in 0..1) {
+                select("aux_bar_filter_mode", mode)
+                for (position in listOf(1, 2, 3, 4, 5, 0, 1)) {
+                    select("aux_bar_position", position)
+                    val enabled = position == 1 || position == 2
+                    assertTrue(toggle.isChecked)
+                    assertRow(page, symbols = true, keys = listOf("one"), enabled = enabled)
+                    if (!enabled) {
+                        val windows = WindowInspector.getGlobalWindowViews().toSet()
+                        val launches = mutableListOf<Intent>()
+                        val monitor = object : Instrumentation.ActivityMonitor() {
+                            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                                if (intent.component?.className != KeyEditorActivity::class.java.name) return null
+                                launches.add(Intent(intent))
+                                return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+                            }
+                        }
+                        instrumentation.addMonitor(monitor)
+                        try {
+                            for (index in 0..2) {
+                                val item = chip(page, index)
+                                item.performClick() // Programmatic calls must also be guarded.
+                                assertFalse(item.performLongClick())
+                            }
+                        } finally { instrumentation.removeMonitor(monitor) }
+                        assertTrue(launches.isEmpty())
+                        assertEquals(windows, WindowInspector.getGlobalWindowViews().toSet())
+                    }
+                    assertEquals(before, manager.getLayoutAuxBarT9Config("rime"))
+                    toggle.isChecked = false
+                    assertRow(page, symbols = false, keys = listOf("legacy"))
+                    toggle.isChecked = true
+                    assertRow(page, symbols = true, keys = listOf("one"), enabled = enabled)
+                }
+            }
+        }
     }
 
     @Test fun addEditDeleteT9ResultAlwaysUsesCapturedRoleRegardlessOfSwitch() = exercise { page, manager ->
-        call(page, "openAuxBarDialog")
-        val parent = root("aux_bar_t9_switch")
-        (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = false
-        fun save(main: String, index: Int? = null) = Intent()
-            .putExtra(KeyEditorActivity.EXTRA_RESULT_ACTION, KeyEditorActivity.RESULT_ACTION_SAVE)
-            .putExtra(KeyEditorActivity.EXTRA_RESULT_KEY_DATA, hashMapOf<String, Any?>("type" to "AlphabetKey", "main" to main))
-            .apply { index?.let { putExtra(KeyEditorActivity.EXTRA_KEY_INDEX, it) } }
-        call(page, "applyAuxBarKeyEditorResult", save("added"), "rime", true)
-        call(page, "applyAuxBarKeyEditorResult", save("edited", 0), "rime", true)
-        assertEquals("edited", manager.getLayoutAuxBarT9Config("rime").keys.single()["main"])
-        assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
-        call(page, "applyAuxBarKeyEditorResult", Intent()
-            .putExtra(KeyEditorActivity.EXTRA_RESULT_ACTION, KeyEditorActivity.RESULT_ACTION_DELETE)
-            .putExtra(KeyEditorActivity.EXTRA_KEY_INDEX, 0), "rime", true)
-        assertTrue(manager.getLayoutAuxBarT9Config("rime").keys.isEmpty())
-        button(parent, android.R.id.button1)
-        assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
-        assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
+        onMain { call(page, "openAuxBarDialog") }
+        instrumentation.waitForIdleSync()
+        onMain {
+            val parent = root("aux_bar_t9_switch")
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = false
+            assertRow(page, symbols = false, keys = listOf("legacy"))
+            call(page, "applyAuxBarKeyEditorResult", saveKey("added"), "rime", true)
+            call(page, "applyAuxBarKeyEditorResult", saveKey("edited", 0), "rime", true)
+            assertEquals("edited", manager.getLayoutAuxBarT9Config("rime").keys.single()["main"])
+            assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
+            assertRow(page, symbols = false, keys = listOf("legacy"))
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = true
+            assertRow(page, symbols = true, keys = listOf("edited"))
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = false
+            call(page, "applyAuxBarKeyEditorResult", Intent()
+                .putExtra(KeyEditorActivity.EXTRA_RESULT_ACTION, KeyEditorActivity.RESULT_ACTION_DELETE)
+                .putExtra(KeyEditorActivity.EXTRA_KEY_INDEX, 0), "rime", true)
+            assertTrue(manager.getLayoutAuxBarT9Config("rime").keys.isEmpty())
+            assertRow(page, symbols = false, keys = listOf("legacy"))
+            (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = true
+            assertRow(page, symbols = true, keys = emptyList())
+            button(parent, android.R.id.button1)
+            assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
+            assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
+        }
     }
 }

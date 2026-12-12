@@ -6,11 +6,12 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import java.util.Collections
 
-/** Independent T9 content. A null background follows the theme; 0 is explicit transparency. */
+/** Without a resolved reference or static color, follow the theme; 0 is explicit transparency. */
 data class AuxBarT9Config(
     val symbols: List<String> = DEFAULT_SYMBOLS,
     val backgroundColor: Int? = null,
-    val keys: List<Map<String, Any?>> = emptyList()
+    val keys: List<Map<String, Any?>> = emptyList(),
+    val backgroundColorRef: String? = null
 ) {
     companion object {
         val DEFAULT_SYMBOLS: List<String> = Collections.unmodifiableList(
@@ -28,7 +29,8 @@ data class AuxBarT9Config(
         keys = Collections.unmodifiableList(keys.map { key ->
             @Suppress("UNCHECKED_CAST")
             (immutableValue(key) as Map<String, Any?>)
-        })
+        }),
+        backgroundColorRef = backgroundColorRef?.takeIf { it.isNotBlank() }
     )
 }
 
