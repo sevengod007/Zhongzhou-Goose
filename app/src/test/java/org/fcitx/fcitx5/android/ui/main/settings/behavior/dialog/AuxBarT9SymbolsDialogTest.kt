@@ -76,6 +76,7 @@ class AuxBarT9SymbolsDialogTest {
         input(dialog).setText("  …  \n\n  :-) \n   \n中文\n")
         assertNull(saved)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertEquals(listOf("…", ":-)", "中文"), saved!!.symbols)
         assertEquals(listOf(key), saved!!.keys)
         assertNull(saved!!.backgroundColor)
@@ -93,6 +94,7 @@ class AuxBarT9SymbolsDialogTest {
         val color = ShadowDialog.getLatestDialog() as AlertDialog
         choose(color, 0)
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        settle(activity)
         assertEquals(0, calls)
         assertEquals(0x40123456, original.backgroundColor)
     }
@@ -118,6 +120,7 @@ class AuxBarT9SymbolsDialogTest {
         assertEquals("draft\n:-)", input(dialog).text.toString())
         assertNull(saved)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertEquals(0x00123456, saved!!.backgroundColor)
         assertNull(saved!!.backgroundColorRef)
         assertEquals(listOf("draft", ":-)"), saved!!.symbols)
@@ -127,6 +130,7 @@ class AuxBarT9SymbolsDialogTest {
         choose(ShadowDialog.getLatestDialog() as AlertDialog, 0)
         assertEquals(0x00123456, saved!!.backgroundColor)
         reset.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertNull(saved!!.backgroundColor)
         assertNull(saved!!.backgroundColorRef)
     }
@@ -138,6 +142,7 @@ class AuxBarT9SymbolsDialogTest {
         background(dialog).performClick()
         (ShadowDialog.getLatestDialog() as AlertDialog).cancel()
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertTrue(saved!!.symbols.isEmpty())
         assertEquals(0x00123456, saved!!.backgroundColor)
     }
@@ -153,6 +158,7 @@ class AuxBarT9SymbolsDialogTest {
         assertTrue((background(dialog) as ViewGroup).descendants.filterIsInstance<TextView>()
             .any { it.text.toString().contains("key Text Color") })
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertEquals("theme:keyTextColor", saved!!.backgroundColorRef)
         assertNull(saved!!.backgroundColor)
     }
@@ -170,6 +176,7 @@ class AuxBarT9SymbolsDialogTest {
         assertNull(saved)
         assertEquals("unchanged draft", input(dialog).text.toString())
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertEquals("theme:keyTextColor", saved!!.backgroundColorRef)
         assertEquals(listOf("unchanged draft"), saved!!.symbols)
     }
@@ -198,6 +205,7 @@ class AuxBarT9SymbolsDialogTest {
         decor.findViewWithTag<android.view.View>(AuxBarT9SymbolsDialog.SHADOW_BUTTON_TAG).performClick()
         choose(ShadowDialog.getLatestDialog() as AlertDialog, 0)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        settle(activity)
         assertEquals(0, saved!!.textColor)
         assertNull(saved!!.textColorRef)
         assertEquals(original.backgroundColor, saved!!.backgroundColor)
@@ -216,6 +224,7 @@ class AuxBarT9SymbolsDialogTest {
             choose(ShadowDialog.getLatestDialog() as AlertDialog, 0)
         }
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        settle(activity)
         assertEquals(0, calls)
         assertEquals(0xff112233.toInt(), original.textColor)
         assertEquals(0x40123456, original.shadowColor)
@@ -243,6 +252,7 @@ class AuxBarT9SymbolsDialogTest {
             var saved: android.os.Bundle? = null
             activity.supportFragmentManager.setFragmentResultListener(AuxBarT9SymbolsDialog.RESULT_KEY, activity) { _, value -> saved = value }
             restored.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            settle(activity)
             assertEquals("rime", saved!!.getString(AuxBarT9SymbolsDialog.ENTRY))
             assertEquals("profile", saved!!.getString(AuxBarT9SymbolsDialog.PROFILE))
             assertEquals(listOf("pending", ":-)"), saved!!.getStringArrayList(AuxBarT9SymbolsDialog.SYMBOLS))

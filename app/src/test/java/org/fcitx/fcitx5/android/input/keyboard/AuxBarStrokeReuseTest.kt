@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import android.content.res.ColorStateList
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.MotionEvent
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
@@ -22,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** One renderer for syllables and strokes; only label, action and availability differ. */
 @RunWith(RobolectricTestRunner::class)
@@ -64,6 +72,72 @@ class AuxBarStrokeReuseTest {
         }
     }
 
+    // bind rebuilds these wrappers. Compare the factory's style, not allocation identity.
+    private fun assertDrawableStyleEquals(expected: Drawable?, actual: Drawable?) {
+        assertEquals("drawable nullability", expected == null, actual == null)
+        if (expected == null || actual == null) return
+        assertEquals("drawable type", expected.javaClass, actual.javaClass)
+        assertEquals("drawable alpha", expected.alpha, actual.alpha)
+        val expectedPadding = Rect().also { expected.getPadding(it) }
+        val actualPadding = Rect().also { actual.getPadding(it) }
+        assertEquals("drawable padding/insets", expectedPadding, actualPadding)
+        when (expected) {
+            is StateListDrawable -> {
+                actual as StateListDrawable
+                val expectedState = expected.state.copyOf()
+                val actualState = actual.state.copyOf()
+                try {
+                    // setState/current work on API 28 too; public state-list getters do not.
+                    for (state in listOf(intArrayOf(), intArrayOf(android.R.attr.state_pressed))) {
+                        expected.state = state
+                        actual.state = state
+                        assertDrawableStyleEquals(expected.current, actual.current)
+                    }
+                } finally {
+                    expected.state = expectedState
+                    actual.state = actualState
+                }
+            }
+            is LayerDrawable -> {
+                actual as LayerDrawable
+                assertEquals("layer count", expected.numberOfLayers, actual.numberOfLayers)
+                repeat(expected.numberOfLayers) { index ->
+                    assertEquals("layer insets", listOf(expected.getLayerInsetLeft(index),
+                        expected.getLayerInsetTop(index), expected.getLayerInsetRight(index),
+                        expected.getLayerInsetBottom(index)), listOf(actual.getLayerInsetLeft(index),
+                        actual.getLayerInsetTop(index), actual.getLayerInsetRight(index),
+                        actual.getLayerInsetBottom(index)))
+                    assertDrawableStyleEquals(expected.getDrawable(index), actual.getDrawable(index))
+                }
+            }
+            is InsetDrawable -> {
+                // getPadding above exposes the integer insets around these unpadded children.
+                assertDrawableStyleEquals(expected.drawable, (actual as InsetDrawable).drawable)
+            }
+            is GradientDrawable -> {
+                actual as GradientDrawable
+                assertEquals("shape", expected.shape, actual.shape)
+                assertEquals("fill color", expected.color?.getColorForState(expected.state, 0),
+                    actual.color?.getColorForState(actual.state, 0))
+                assertEquals("corner radius", expected.cornerRadius, actual.cornerRadius, 0f)
+                // API 28's cornerRadii getter throws for a uniform radius. Read values
+                // from GradientState; Shadow stroke history is lost when containers clone it.
+                val expectedStyle = ReflectionHelpers.getField<Any>(expected, "mGradientState")
+                val actualStyle = ReflectionHelpers.getField<Any>(actual, "mGradientState")
+                assertArrayEquals(ReflectionHelpers.getField<FloatArray?>(expectedStyle, "mRadiusArray"),
+                    ReflectionHelpers.getField<FloatArray?>(actualStyle, "mRadiusArray"), 0f)
+                assertEquals("stroke width", ReflectionHelpers.getField<Int>(expectedStyle, "mStrokeWidth"),
+                    ReflectionHelpers.getField<Int>(actualStyle, "mStrokeWidth"))
+                val expectedStroke = ReflectionHelpers.getField<ColorStateList?>(expectedStyle, "mStrokeColors")
+                val actualStroke = ReflectionHelpers.getField<ColorStateList?>(actualStyle, "mStrokeColors")
+                assertEquals("stroke color", expectedStroke?.getColorForState(expected.state, expectedStroke.defaultColor),
+                    actualStroke?.getColorForState(actual.state, actualStroke.defaultColor))
+            }
+            is ColorDrawable -> assertEquals("color", expected.color, (actual as ColorDrawable).color)
+            else -> fail("Unsupported aux-bar drawable: ${expected.javaClass.name}")
+        }
+    }
+
     @Test fun strokeAndSyllableUseTheSameHolderTypographyPaddingAndThemeDrawables() {
         val border = ThemeManager.prefs.keyBorder
         val outline = ThemeManager.prefs.keyBorderStroke
@@ -89,8 +163,8 @@ class AuxBarStrokeReuseTest {
                     assertEquals("㇐", label.text.toString())
                     assertEquals(fontSize, label.textSize, 0f)
                     assertEquals(face, label.typeface)
-                    assertSame(background, f.view.background)
-                    assertSame(foreground, f.view.foreground)
+                    assertDrawableStyleEquals(background, f.view.background)
+                    assertDrawableStyleEquals(foreground, f.view.foreground)
                     assertEquals(padding, listOf(f.view.paddingLeft, f.view.paddingTop, f.view.paddingRight, f.view.paddingBottom))
                     assertEquals(width, f.view.layoutParams.width)
                     assertEquals(height, f.view.layoutParams.height)

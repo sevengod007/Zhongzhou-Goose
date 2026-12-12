@@ -25,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 import splitties.dimensions.dp
 
@@ -97,7 +98,9 @@ class KeyColorEditorTest {
         assertEquals(1, clicks)
     }
 
-    @Test fun longThemeReferenceKeepsOneLineAndTheWholeSwatchInsideNarrowRowBounds() = page { activity ->
+    // Ellipsis depends on real font metrics, not LEGACY's character-count measurement.
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longThemeReferenceKeepsOneLineAndTheWholeSwatchInsideNarrowRowBounds() = page { activity ->
         val ref = "theme:genericActiveBackgroundColor"
         val fullModeText = KeyColorEditor.formatColorReferenceName(activity, ref)
         for (widthDp in listOf(180, 200, 240)) {
