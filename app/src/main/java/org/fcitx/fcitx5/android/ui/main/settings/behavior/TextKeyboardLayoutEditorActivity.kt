@@ -948,7 +948,13 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             symbols = result.getStringArrayList(AuxBarT9SymbolsDialog.SYMBOLS)?.toList() ?: latest.symbols,
             backgroundColor = if (result.containsKey(AuxBarT9SymbolsDialog.BACKGROUND_COLOR))
                 result.getInt(AuxBarT9SymbolsDialog.BACKGROUND_COLOR) else null,
-            backgroundColorRef = result.getString(AuxBarT9SymbolsDialog.BACKGROUND_REF)))
+            backgroundColorRef = result.getString(AuxBarT9SymbolsDialog.BACKGROUND_REF),
+            textColor = if (result.containsKey(AuxBarT9SymbolsDialog.TEXT_COLOR))
+                result.getInt(AuxBarT9SymbolsDialog.TEXT_COLOR) else null,
+            textColorRef = result.getString(AuxBarT9SymbolsDialog.TEXT_REF),
+            shadowColor = if (result.containsKey(AuxBarT9SymbolsDialog.SHADOW_COLOR))
+                result.getInt(AuxBarT9SymbolsDialog.SHADOW_COLOR) else null,
+            shadowColorRef = result.getString(AuxBarT9SymbolsDialog.SHADOW_REF)))
         if (auxBarDialogLayoutKey == entry) refreshAuxBarKeysInDialog()
         currentLayout?.let { previewManager.updatePreview(it, resolvePreviewLabel(), fcitxConnection) }
         updateSaveButtonState()
@@ -3519,11 +3525,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 ThemeManager.activeTheme.keyBackgroundColor, layoutName, currentLayoutProfile,
                 auxBarDialogConfigDraft?.invoke())
         }
-        val t9Hint = TextView(this).apply {
-            setText(R.string.text_keyboard_layout_aux_bar_t9_hint)
-            textSize = 13f
-            setTextColor(settingsColor(android.R.attr.textColorSecondary))
-        }
         val leftIdx = positions.indexOfFirst { it.second == AuxBarPosition.Left }
         val rightIdx = positions.indexOfFirst { it.second == AuxBarPosition.Right }
         fun updateVerticalOnlyControls(pos: Int) {
@@ -3538,7 +3539,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             // Disable rather than clear T9 when selecting a horizontal bar.
             pinLastKeySwitch.isEnabled = vertical
             pinLastKeySwitch.alpha = if (vertical) 1f else 0.5f
-            t9Hint.visibility = if (pinLastKeySwitch.isChecked) View.VISIBLE else View.GONE
             val keysEnabled = !pinLastKeySwitch.isChecked || vertical
             val enabledChanged = auxBarDialogKeysEnabled != keysEnabled
             auxBarDialogKeysEnabled = keysEnabled
@@ -3628,7 +3628,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
-        container.addView(t9Hint)
         pinLastKeySwitch.setOnCheckedChangeListener { _, checked ->
             auxBarDialogT9 = checked
             keysTitle.setText(if (checked) R.string.text_keyboard_layout_aux_bar_t9_keys_title
@@ -4940,18 +4939,18 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             val chip = TextView(activity).apply {
                 textSize = 14f
                 gravity = Gravity.CENTER
+                minHeight = activity.dp(48)
+                setSingleLine(true)
+                ellipsize = android.text.TextUtils.TruncateAt.END
                 if (viewType == 1) {
                     minWidth = activity.dp(112)
-                    minHeight = activity.dp(48)
                     maxWidth = activity.dp(160)
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
                 }
                 setPadding(activity.dp(10), activity.dp(8), activity.dp(10), activity.dp(8))
             }
             val lp = RecyclerView.LayoutParams(
                 RecyclerView.LayoutParams.WRAP_CONTENT,
-                RecyclerView.LayoutParams.WRAP_CONTENT
+                activity.dp(48) // Symbols, real function keys and "+" share one fixed height.
             ).apply { rightMargin = activity.dp(6) }
             chip.layoutParams = lp
             return ChipViewHolder(chip)

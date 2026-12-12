@@ -76,6 +76,10 @@ class AuxiliaryT9ModeTest {
         symbols: List<String> = List(15) { if (it == 0) "整行符号……" else "符号$it" },
         backgroundColor: Int? = null,
         backgroundColorRef: String? = null,
+        textColor: Int? = null,
+        textColorRef: String? = null,
+        shadowColor: Int? = null,
+        shadowColorRef: String? = null,
         block: (BaseKeyboard) -> Unit
     ) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
@@ -99,7 +103,8 @@ class AuxiliaryT9ModeTest {
             val keyboard = object : BaseKeyboard(activity.get(), ThemePreset.PixelLight,
                 { rows }, { AuxBarConfig(position, 15f, visibleCount, pin, filterMode,
                     t9 = AuxBarT9Config(symbols = symbols, backgroundColor = backgroundColor,
-                        backgroundColorRef = backgroundColorRef)) }, { keys }) {
+                        backgroundColorRef = backgroundColorRef, textColor = textColor,
+                        textColorRef = textColorRef, shadowColor = shadowColor, shadowColorRef = shadowColorRef)) }, { keys }) {
                 override fun currentLayoutSignature() = "auxiliary-t9-mode-regression"
             }
             val host = FrameLayout(activity.get())
@@ -477,6 +482,87 @@ class AuxiliaryT9ModeTest {
                         } else visibleItems(recycler(keyboard)).forEach { assertNotNull(it.background) }
                     }
                 }
+            }
+        }
+    }
+
+    private fun assertVisibleTextColor(keyboard: BaseKeyboard, expected: Int) {
+        val items = visibleItems(recycler(keyboard))
+        assertTrue(items.isNotEmpty())
+        items.forEach { item ->
+            val label = (item as ViewGroup).getChildAt(0) as android.widget.TextView
+            assertEquals(expected, label.currentTextColor)
+        }
+    }
+
+    @Test fun t9TextColorIncludesTransparentZeroAcrossSymbolsSyllablesAndRecycledHolders() {
+        for (color in listOf(0, 0xff123456.toInt())) {
+            withKeyboard(AuxBarPosition.Left, customKeys(1), textColor = color) { keyboard ->
+                val function = fixedKeys(keyboard).single()
+                for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                    keyboard.updateTheme(theme)
+                    settle()
+                    for (count in listOf(0, 15, 0)) {
+                        tabs(keyboard, count)
+                        assertVisibleTextColor(keyboard, color)
+                        reveal(keyboard, 14)
+                        assertVisibleTextColor(keyboard, color)
+                        assertSame(function, fixedKeys(keyboard).single())
+                        assertFalse(function.usesSharedAuxBarBackground)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun t9TextReferenceTracksCurrentThemeAndUnknownReferenceKeepsStaticFallback() {
+        for (ref in listOf("theme:accentKeyTextColor", "theme:missing")) {
+            withKeyboard(AuxBarPosition.Right, customKeys(1), textColor = 0,
+                textColorRef = ref) { keyboard ->
+                for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                    keyboard.updateTheme(theme)
+                    settle()
+                    val expected = if (ref == "theme:missing") 0 else theme.accentKeyTextColor
+                    for (count in listOf(0, 15, 0)) {
+                        tabs(keyboard, count)
+                        assertVisibleTextColor(keyboard, expected)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun explicitShadowReferenceTracksThemeAndTransparentFillHasNoOpaqueUnderlay() {
+        for (fill in listOf(0, 0x40123456, 0xff123456.toInt())) {
+            withKeyboard(AuxBarPosition.Left, customKeys(1), backgroundColor = fill,
+                shadowColor = Color.MAGENTA, shadowColorRef = "theme:accentKeyBackgroundColor") { keyboard ->
+                for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                    keyboard.updateTheme(theme)
+                    settle()
+                    for (count in listOf(0, 12, 0)) {
+                        tabs(keyboard, count)
+                        val layers = recycler(keyboard).background as android.graphics.drawable.LayerDrawable
+                        val opaque = Color.alpha(fill) == 255
+                        assertEquals(if (opaque) 2 else 1, layers.numberOfLayers)
+                        val surface = layers.getDrawable(if (opaque) 1 else 0) as GradientDrawable
+                        assertEquals(fill, surface.color!!.defaultColor)
+                        if (opaque) assertEquals(theme.accentKeyBackgroundColor,
+                            (layers.getDrawable(0) as GradientDrawable).color!!.defaultColor)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test fun disabledT9IgnoresTextAndShadowOverridesForOrdinarySyllables() {
+        withKeyboard(AuxBarPosition.Left, customKeys(1), pin = false, textColor = Color.MAGENTA,
+            textColorRef = "theme:accentKeyTextColor", shadowColor = Color.CYAN) { keyboard ->
+            for (theme in listOf(ThemePreset.PixelLight, ThemePreset.PixelDark)) {
+                keyboard.updateTheme(theme)
+                tabs(keyboard, 12)
+                assertVisibleTextColor(keyboard, theme.keyTextColor)
+                assertNull(recycler(keyboard).background)
+                visibleItems(recycler(keyboard)).forEach { assertNotNull(it.background) }
             }
         }
     }

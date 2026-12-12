@@ -11,7 +11,11 @@ data class AuxBarT9Config(
     val symbols: List<String> = DEFAULT_SYMBOLS,
     val backgroundColor: Int? = null,
     val keys: List<Map<String, Any?>> = emptyList(),
-    val backgroundColorRef: String? = null
+    val backgroundColorRef: String? = null,
+    val textColor: Int? = null,
+    val textColorRef: String? = null,
+    val shadowColor: Int? = null,
+    val shadowColorRef: String? = null
 ) {
     companion object {
         val DEFAULT_SYMBOLS: List<String> = Collections.unmodifiableList(
@@ -30,7 +34,9 @@ data class AuxBarT9Config(
             @Suppress("UNCHECKED_CAST")
             (immutableValue(key) as Map<String, Any?>)
         }),
-        backgroundColorRef = backgroundColorRef?.takeIf { it.isNotBlank() }
+        backgroundColorRef = backgroundColorRef?.takeIf { it.isNotBlank() },
+        textColorRef = textColorRef?.takeIf { it.isNotBlank() },
+        shadowColorRef = shadowColorRef?.takeIf { it.isNotBlank() }
     )
 }
 

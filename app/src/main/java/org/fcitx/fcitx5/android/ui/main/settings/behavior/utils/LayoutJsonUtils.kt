@@ -51,12 +51,23 @@ object LayoutJsonUtils {
             ?.takeUnless { it.isString }?.intOrNull
         val backgroundColorRef = (t9["background_color_ref"] as? JsonPrimitive)
             ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val textColor = (t9["text_color"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.intOrNull
+        val textColorRef = (t9["text_color_ref"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        val shadowColor = (t9["shadow_color"] as? JsonPrimitive)
+            ?.takeUnless { it.isString }?.intOrNull
+        val shadowColorRef = (t9["shadow_color_ref"] as? JsonPrimitive)
+            ?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
         val keys = (t9["keys"] as? JsonArray)?.let { array ->
             // Filter invalid elements before the generic row parser (including its log path).
             parseLayoutRows(JsonArray(listOf(JsonArray(array.filterIsInstance<JsonObject>()))))
                 .firstOrNull()
         } ?: emptyList()
-        return AuxBarT9Config(symbols, backgroundColor, keys, backgroundColorRef).immutableCopy()
+        return AuxBarT9Config(
+            symbols, backgroundColor, keys, backgroundColorRef,
+            textColor, textColorRef, shadowColor, shadowColorRef
+        ).immutableCopy()
     }
 
     /** Always write both lists, including explicit empties, and preserve transparent Int 0. */
@@ -70,6 +81,14 @@ object LayoutJsonUtils {
         ).apply {
             config.backgroundColorRef?.takeIf { it.isNotBlank() }?.let {
                 put("background_color_ref", JsonPrimitive(it))
+            }
+            config.textColor?.let { put("text_color", JsonPrimitive(it)) }
+            config.textColorRef?.takeIf { it.isNotBlank() }?.let {
+                put("text_color_ref", JsonPrimitive(it))
+            }
+            config.shadowColor?.let { put("shadow_color", JsonPrimitive(it)) }
+            config.shadowColorRef?.takeIf { it.isNotBlank() }?.let {
+                put("shadow_color_ref", JsonPrimitive(it))
             }
         }
     )

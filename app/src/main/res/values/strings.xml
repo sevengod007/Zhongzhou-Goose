@@ -862,10 +862,8 @@
     <string name="text_keyboard_layout_aux_bar_t9_symbols_count">符号区·%1$d项</string>
     <string name="text_keyboard_layout_aux_bar_t9_symbols_title">T9 符号区</string>
     <string name="text_keyboard_layout_aux_bar_t9_symbols_hint">一行一项，可输入多个字符；空行会被忽略。</string>
-    <string name="text_keyboard_layout_aux_bar_t9_background">符号与音节共用此背景颜色。</string>
     <string name="text_keyboard_layout_aux_bar_t9_keys_title">T9 辅助功能键</string>
     <string name="text_keyboard_layout_aux_bar_t9_keys_empty">暂无 T9 辅助功能键，点按 + 添加；不会复制普通辅助栏按键。</string>
-    <string name="text_keyboard_layout_aux_bar_t9_hint">仅左／右纵向栏有效。符号与音节共用显示数量和背景色；辅助功能键独立保存，点按编辑、长按删除。笔画筛选仍执行原五类笔画动作。</string>
     <string name="text_keyboard_layout_aux_bar_pin_last_key">T9模式</string>
     <string name="text_keyboard_layout_aux_bar_left">左侧</string>
     <string name="text_keyboard_layout_aux_bar_right">右侧</string>

@@ -32,7 +32,14 @@ internal class AuxBarSymbolAdapter(
 ) : RecyclerView.Adapter<AuxBarSymbolAdapter.ViewHolder>() {
     private var symbols: List<String> = emptyList()
     private var heights = IntArray(0)
+    private var textColorOverride: Int? = null
     private val boundHolders = WeakHashMap<ViewHolder, Unit>()
+
+    fun updateT9TextColor(value: Int?) {
+        if (textColorOverride == value) return
+        textColorOverride = value
+        boundHolders.keys.toList().forEach { it.label.setTextColor(value ?: theme.keyTextColor) }
+    }
 
     fun updateSymbols(values: List<String>): Boolean {
         if (symbols == values) return false
@@ -58,7 +65,7 @@ internal class AuxBarSymbolAdapter(
     }
 
     private fun style(holder: ViewHolder) {
-        holder.label.setTextColor(theme.keyTextColor)
+        holder.label.setTextColor(textColorOverride ?: theme.keyTextColor)
         holder.view.background = null
         holder.view.foreground = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), InsetDrawable(

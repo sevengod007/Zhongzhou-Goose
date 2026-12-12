@@ -1316,6 +1316,7 @@ abstract class BaseKeyboard(
         auxBarScrollableItemViews.clear()
         auxBarScrollableItemRowHeights.clear()
         tabs.setGrouped(true)
+        updateT9AuxBarTextColor(config)
         // 不再把旧自定义键作为合并项；完整手势只属于独立功能键。
         auxBarKeyAdapter?.setGrouped(false)
         auxBarPinnedAdapter?.updateActions(emptyList())
@@ -1343,6 +1344,13 @@ abstract class BaseKeyboard(
         relayoutVerticalAuxBarTabs()
     }
 
+    private fun updateT9AuxBarTextColor(t9: AuxBarT9Config) {
+        val color = LayoutKeyColorResolver.resolve(context, theme, t9.textColor, t9.textColorRef)
+            ?: theme.keyTextColor
+        auxBarScrollableAdapter?.updateT9TextColor(color)
+        auxBarSymbolAdapter?.updateT9TextColor(color)
+    }
+
     /** 一张连续键面，音节和空闲按键完全共用底色、边距、圆角和滚动条。 */
     private fun t9AuxBarBackground(): Drawable {
         val prefs = ThemeManager.prefs
@@ -1351,12 +1359,25 @@ abstract class BaseKeyboard(
         val v = dp((if (landscape) prefs.keyVerticalMarginLandscape else prefs.keyVerticalMargin).getValue())
         val radius = dp(prefs.auxBarRadius.getValue().toFloat())
         // 显式色和颜色引用（包括透明 0）优先于点九贴图和主题的无边框选项。
-        val color = auxBarConfig?.t9?.let { t9 ->
-            LayoutKeyColorResolver.resolve(context, theme, t9.backgroundColor, t9.backgroundColorRef)
+        val t9 = auxBarConfig?.t9
+        val color = t9?.let {
+            LayoutKeyColorResolver.resolve(context, theme, it.backgroundColor, it.backgroundColorRef)
+        }
+        val shadow = t9?.let {
+            LayoutKeyColorResolver.resolve(context, theme, it.shadowColor, it.shadowColorRef)
+        }
+        if (shadow != null) {
+            val fill = color ?: theme.keyBackgroundColor
+            // Alpha fills need an edge only: a full-size shadow would fill their center.
+            return if (Color.alpha(fill) < 255 || prefs.keyBorderStroke.getValue()) {
+                borderedKeyBackgroundDrawable(fill, shadow, radius, dp(1), h, v)
+            } else {
+                shadowedKeyBackgroundDrawable(fill, shadow, radius, dp(1), h, v)
+            }
         }
         color?.let {
-            // A theme shadow is an opaque full-size layer, not just an edge. Putting it
-            // behind an alpha fill would turn explicit transparency into a dark block.
+            // Keep the existing solid surface when only a background is configured,
+            // including explicit transparency; never add the theme's opaque shadow.
             return insetRadiusDrawable(h, v, radius, color)
         }
         // 未指定颜色时继续跟随主题功能区点九表面。
@@ -2254,10 +2275,12 @@ abstract class BaseKeyboard(
         auxBarPinnedAdapter?.updateTheme(newTheme)
         val config = auxBarConfig
         if (config?.pinLastKey == true &&
-            (config.position == AuxBarPosition.Left || config.position == AuxBarPosition.Right) &&
-            auxBarScrollableRv?.visibility == View.VISIBLE) {
-            auxBarScrollableRv?.background = t9AuxBarBackground()
-            auxBarScrollableRv?.setPadding(0, 0, 0, 0)
+            (config.position == AuxBarPosition.Left || config.position == AuxBarPosition.Right)) {
+            updateT9AuxBarTextColor(config.t9 ?: AuxBarT9Config())
+            if (auxBarScrollableRv?.visibility == View.VISIBLE) {
+                auxBarScrollableRv?.background = t9AuxBarBackground()
+                auxBarScrollableRv?.setPadding(0, 0, 0, 0)
+            }
         }
 
         onThemeUpdate(newTheme)
@@ -4615,19 +4638,27 @@ class AuxBarAdapter(
 
     private var actions = listOf<AuxBarAction>()
     private var grouped = false
+    private var t9TextColorOverride: Int? = null
     private var verticalItemHeights = IntArray(0)
     private val boundHolders = WeakHashMap<ViewHolder, Unit>()
 
     fun setGrouped(value: Boolean) {
         if (grouped == value) return
         grouped = value
+        if (!value) t9TextColorOverride = null
+        boundHolders.keys.toList().forEach { applyThemeStyling(it.view) }
+    }
+
+    fun updateT9TextColor(value: Int?) {
+        val color = if (grouped) value else null
+        if (t9TextColorOverride == color) return
+        t9TextColorOverride = color
         boundHolders.keys.toList().forEach { applyThemeStyling(it.view) }
     }
 
     fun updateTheme(value: Theme) {
         theme = value
         boundHolders.keys.toList().forEach { holder ->
-            holder.label.setTextColor(theme.keyTextColor)
             applyThemeStyling(holder.view)
         }
     }
@@ -4740,6 +4771,9 @@ class AuxBarAdapter(
 
     private fun applyThemeStyling(view: CustomGestureView) {
         val ctx = view.context
+        (view.tag as? AutoScaleTextView)?.setTextColor(
+            if (grouped) t9TextColorOverride ?: theme.keyTextColor else theme.keyTextColor
+        )
         if (grouped) {
             view.background = null
             view.foreground = StateListDrawable().apply {

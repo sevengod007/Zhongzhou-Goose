@@ -4,7 +4,10 @@ package org.fcitx.fcitx5.android.ui.main.settings.behavior
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.SystemClock
+import android.text.TextUtils
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -30,6 +33,7 @@ import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.KeyEditorActivi
 import org.fcitx.fcitx5.android.ui.main.settings.behavior.dialog.AuxBarT9SymbolsDialog
 import org.junit.Assert.*
 import org.junit.Test
+import splitties.dimensions.dp
 import java.util.UUID
 
 /** Opt-in device regression tests: local source only; no install is required to add them. */
@@ -73,6 +77,31 @@ class AuxBarT9SettingsUiTest {
         return requireNotNull(row.findViewHolderForAdapterPosition(position)).itemView as TextView
     }
 
+    private fun assertChipGeometry(page: TextKeyboardLayoutEditorActivity, item: TextView) {
+        assertEquals(page.dp(48), item.layoutParams.height)
+        assertEquals(page.dp(48), item.minHeight)
+        assertEquals(page.dp(48), item.measuredHeight)
+        assertEquals(item.measuredHeight, item.height)
+        assertEquals(1, item.maxLines)
+        assertEquals(TextUtils.TruncateAt.END, item.ellipsize)
+        assertEquals(1, requireNotNull(item.layout).lineCount)
+    }
+
+    /** Compare all three attached, bound items in one real RecyclerView layout pass. */
+    private fun assertAlignedChips(page: TextKeyboardLayoutEditorActivity, vararg items: TextView) {
+        assertEquals(3, items.size)
+        val row = keyRow(page)
+        val first = items.first()
+        for (item in items) {
+            assertSame(row, item.parent)
+            assertTrue(item.isLaidOut)
+            assertChipGeometry(page, item)
+            assertEquals(first.top, item.top)
+            assertEquals(first.bottom, item.bottom)
+            assertEquals(first.height, item.height)
+        }
+    }
+
     private fun assertRow(page: TextKeyboardLayoutEditorActivity, symbols: Boolean, keys: List<String>, enabled: Boolean = true) {
         val row = keyRow(page)
         val offset = if (symbols) 1 else 0
@@ -81,6 +110,7 @@ class AuxBarT9SettingsUiTest {
         assertEquals(keys, keyLabels(page))
         for (position in 0 until row.adapter!!.itemCount) {
             val item = chip(page, position)
+            assertChipGeometry(page, item)
             assertEquals(enabled, item.isEnabled)
             assertEquals(enabled, item.isClickable)
             assertEquals(enabled && position >= offset && position < offset + keys.size, item.isLongClickable)
@@ -91,10 +121,8 @@ class AuxBarT9SettingsUiTest {
                 assertEquals(page.getString(R.string.text_keyboard_layout_aux_bar_t9_symbols_count,
                     symbolsCount), item.text.toString())
                 assertEquals(ViewGroup.LayoutParams.WRAP_CONTENT, item.layoutParams.width)
-                val density = page.resources.displayMetrics.density
-                assertTrue(item.measuredWidth >= (112 * density).toInt())
-                assertTrue(item.measuredWidth <= (160 * density + 1).toInt())
-                assertTrue(item.measuredHeight >= (48 * density).toInt())
+                assertTrue(item.measuredWidth >= page.dp(112))
+                assertTrue(item.measuredWidth <= page.dp(160))
                 assertTrue("Symbols must not consume the full row", item.measuredWidth < row.width)
             } else {
                 assertNull(item.tag)
@@ -269,6 +297,9 @@ class AuxBarT9SettingsUiTest {
             }
             assertTrue("Entries must share the same horizontal row",
                 symbols.top < firstKey.bottom && firstKey.top < symbols.bottom)
+            assertEquals(symbols.top, firstKey.top)
+            assertEquals(symbols.bottom, firstKey.bottom)
+            assertEquals(symbols.height, firstKey.height)
             val container = row.parent as ViewGroup
             val title = container.getChildAt(container.indexOfChild(row) - 1) as TextView
             assertEquals(page.getString(R.string.text_keyboard_layout_aux_bar_t9_keys_title), title.text.toString())
@@ -276,6 +307,48 @@ class AuxBarT9SettingsUiTest {
             assertEquals(1, (root("aux_bar_t9_switch") as ViewGroup).descendants.count { it.tag == "aux_t9_symbols_button" })
             val before = manager.getLayoutAuxBarT9Config("rime")
             assertFalse(symbols.performLongClick())
+            assertEquals(before, manager.getLayoutAuxBarT9Config("rime"))
+        }
+    }
+
+    @Test fun symbolsFunctionAndPlusKeepEqualBoundsWithLongSymbolsTitleAndFontScaling() = exercise { page, manager ->
+        onMain {
+            withT9Keys(manager, "F")
+            call(page, "openAuxBarDialog")
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertRow(page, symbols = true, keys = listOf("F"))
+            val row = keyRow(page)
+            val symbols = chip(page, 0)
+            val function = requireNotNull(row.findViewHolderForAdapterPosition(1)).itemView as TextView
+            val plus = requireNotNull(row.findViewHolderForAdapterPosition(2)).itemView as TextView
+            assertEquals("F", function.text.toString())
+            assertEquals("+", plus.text.toString())
+            assertAlignedChips(page, symbols, function, plus)
+            val before = manager.getLayoutAuxBarT9Config("rime")
+            val normalTextSize = symbols.textSize
+            // Exercise a localized title longer than the bounded symbols chip, without changing its data.
+            val longTitle = page.getString(R.string.text_keyboard_layout_aux_bar_t9_symbols_count, Int.MAX_VALUE)
+                .repeat(8)
+            for (fontScale in listOf(1f, 1.5f, 2f)) {
+                val fontContext = page.createConfigurationContext(Configuration(page.resources.configuration).apply {
+                    this.fontScale = fontScale
+                })
+                val textSizePx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f,
+                    fontContext.resources.displayMetrics)
+                symbols.text = longTitle
+                listOf(symbols, function, plus).forEach { it.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSizePx) }
+                assertSame(symbols, chip(page, 0))
+                assertSame(function, requireNotNull(row.findViewHolderForAdapterPosition(1)).itemView)
+                assertSame(plus, requireNotNull(row.findViewHolderForAdapterPosition(2)).itemView)
+                assertAlignedChips(page, symbols, function, plus)
+                assertTrue(symbols.width >= page.dp(112))
+                assertTrue(symbols.width <= page.dp(160))
+                assertTrue("A long symbols title must ellipsize instead of wrapping",
+                    requireNotNull(symbols.layout).getEllipsisCount(0) > 0)
+                if (fontScale == 2f) assertTrue(symbols.textSize > normalTextSize)
+            }
             assertEquals(before, manager.getLayoutAuxBarT9Config("rime"))
         }
     }

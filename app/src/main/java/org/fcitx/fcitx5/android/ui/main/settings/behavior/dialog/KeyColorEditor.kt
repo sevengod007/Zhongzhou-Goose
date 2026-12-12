@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Build
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -92,9 +93,15 @@ object KeyColorEditor {
                 gravity = Gravity.END or Gravity.CENTER_VERTICAL
                 addView(TextView(context).apply {
                     text = modeText
+                    contentDescription = modeText
                     textSize = 13f
+                    setSingleLine(true)
+                    ellipsize = TextUtils.TruncateAt.END
+                    gravity = Gravity.END
                     setTextColor(context.settingsColor(android.R.attr.textColorPrimary))
-                }, LinearLayout.LayoutParams(-2, -2).apply { rightMargin = context.dp(8) })
+                }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    rightMargin = context.dp(8)
+                })
                 addView(View(context).apply {
                     background = GradientDrawable().apply {
                         shape = GradientDrawable.RECTANGLE

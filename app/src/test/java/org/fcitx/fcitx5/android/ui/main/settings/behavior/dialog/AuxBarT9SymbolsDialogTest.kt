@@ -46,7 +46,13 @@ class AuxBarT9SymbolsDialogTest {
             confirm(original.copy(symbols = result.getStringArrayList(AuxBarT9SymbolsDialog.SYMBOLS)!!.toList(),
                 backgroundColor = if (result.containsKey(AuxBarT9SymbolsDialog.BACKGROUND_COLOR))
                     result.getInt(AuxBarT9SymbolsDialog.BACKGROUND_COLOR) else null,
-                backgroundColorRef = result.getString(AuxBarT9SymbolsDialog.BACKGROUND_REF)))
+                backgroundColorRef = result.getString(AuxBarT9SymbolsDialog.BACKGROUND_REF),
+                textColor = if (result.containsKey(AuxBarT9SymbolsDialog.TEXT_COLOR))
+                    result.getInt(AuxBarT9SymbolsDialog.TEXT_COLOR) else null,
+                textColorRef = result.getString(AuxBarT9SymbolsDialog.TEXT_REF),
+                shadowColor = if (result.containsKey(AuxBarT9SymbolsDialog.SHADOW_COLOR))
+                    result.getInt(AuxBarT9SymbolsDialog.SHADOW_COLOR) else null,
+                shadowColorRef = result.getString(AuxBarT9SymbolsDialog.SHADOW_REF)))
         }
         return AuxBarT9SymbolsDialog.show(activity, original, 0xff121212.toInt(), "rime", "profile")
     }
@@ -73,6 +79,8 @@ class AuxBarT9SymbolsDialogTest {
         assertEquals(listOf("…", ":-)", "中文"), saved!!.symbols)
         assertEquals(listOf(key), saved!!.keys)
         assertNull(saved!!.backgroundColor)
+        assertNull(saved!!.textColor)
+        assertNull(saved!!.shadowColor)
         assertEquals(AuxBarT9Config.DEFAULT_SYMBOLS, original.symbols)
     }
 
@@ -166,12 +174,62 @@ class AuxBarT9SymbolsDialogTest {
         assertEquals(listOf("unchanged draft"), saved!!.symbols)
     }
 
+    @Test fun threeColorRowsKeepIndependentDraftsAndReturnTheChosenFieldOnly() = exercise { activity ->
+        val original = AuxBarT9Config(backgroundColor = 0x40123456,
+            textColor = 0xff112233.toInt(), shadowColorRef = "theme:keyShadowColor")
+        var saved: AuxBarT9Config? = null
+        val dialog = show(activity, original) { saved = it }
+        val decor = dialog.window!!.decorView
+        val tags = listOf(AuxBarT9SymbolsDialog.TEXT_BUTTON_TAG,
+            AuxBarT9SymbolsDialog.BACKGROUND_BUTTON_TAG, AuxBarT9SymbolsDialog.SHADOW_BUTTON_TAG)
+        tags.forEach { assertNotNull(decor.findViewWithTag<android.view.View>(it)) }
+        input(dialog).setText("draft\n:-)")
+        decor.findViewWithTag<android.view.View>(AuxBarT9SymbolsDialog.TEXT_BUTTON_TAG).performClick()
+        choose(ShadowDialog.getLatestDialog() as AlertDialog, 1)
+        val launched = org.robolectric.Shadows.shadowOf(activity).nextStartedActivityForResult.intent
+        val initial = launched.getParcelableExtra<ThemeColorEditorActivity.EditorInput>(ThemeColorEditorActivity.EXTRA_INPUT)!!
+        assertEquals("aux_t9_text", initial.fieldName)
+        assertEquals(0xff112233.toInt(), initial.initialColor)
+        org.robolectric.Shadows.shadowOf(activity).receiveResult(launched, Activity.RESULT_OK, Intent().putExtra(
+            ThemeColorEditorActivity.EXTRA_RESULT, ThemeColorEditorActivity.EditorResult(initial.fieldName, 0)))
+        settle(activity)
+        assertNull(saved)
+        assertEquals("draft\n:-)", input(dialog).text.toString())
+        decor.findViewWithTag<android.view.View>(AuxBarT9SymbolsDialog.SHADOW_BUTTON_TAG).performClick()
+        choose(ShadowDialog.getLatestDialog() as AlertDialog, 0)
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        assertEquals(0, saved!!.textColor)
+        assertNull(saved!!.textColorRef)
+        assertEquals(original.backgroundColor, saved!!.backgroundColor)
+        assertNull(saved!!.shadowColor)
+        assertNull(saved!!.shadowColorRef)
+        assertEquals(listOf("draft", ":-)"), saved!!.symbols)
+    }
+
+    @Test fun cancelAfterChangingTextAndShadowDoesNotPublishAnyColorDraft() = exercise { activity ->
+        val original = AuxBarT9Config(textColor = 0xff112233.toInt(),
+            shadowColor = 0x40123456, backgroundColor = 0)
+        var calls = 0
+        val dialog = show(activity, original) { calls++ }
+        for (tag in listOf(AuxBarT9SymbolsDialog.TEXT_BUTTON_TAG, AuxBarT9SymbolsDialog.SHADOW_BUTTON_TAG)) {
+            dialog.window!!.decorView.findViewWithTag<android.view.View>(tag).performClick()
+            choose(ShadowDialog.getLatestDialog() as AlertDialog, 0)
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+        assertEquals(0, calls)
+        assertEquals(0xff112233.toInt(), original.textColor)
+        assertEquals(0x40123456, original.shadowColor)
+        assertEquals(0, original.backgroundColor)
+    }
+
     @Test fun recreatedDialogKeepsTypedSymbolsAndSelectedReferenceWithoutPublishingDraft() {
         val page = Robolectric.buildActivity(Host::class.java)
         page.setup()
         try {
             var calls = 0
-            val first = show(page.get(), AuxBarT9Config(backgroundColor = 0x40123456)) { calls++ }
+            val first = show(page.get(), AuxBarT9Config(backgroundColor = 0x40123456,
+                textColor = 0, textColorRef = "theme:keyTextColor",
+                shadowColor = 0x00123456, shadowColorRef = "theme:keyShadowColor")) { calls++ }
             input(first).setText("pending\n:-)")
             background(first).performClick()
             choose(ShadowDialog.getLatestDialog() as AlertDialog, 2)
@@ -190,6 +248,11 @@ class AuxBarT9SymbolsDialogTest {
             assertEquals(listOf("pending", ":-)"), saved!!.getStringArrayList(AuxBarT9SymbolsDialog.SYMBOLS))
             assertEquals("theme:keyTextColor", saved!!.getString(AuxBarT9SymbolsDialog.BACKGROUND_REF))
             assertFalse(saved!!.containsKey(AuxBarT9SymbolsDialog.BACKGROUND_COLOR))
+            assertEquals(0, saved!!.getInt(AuxBarT9SymbolsDialog.TEXT_COLOR))
+            assertTrue(saved!!.containsKey(AuxBarT9SymbolsDialog.TEXT_COLOR))
+            assertEquals("theme:keyTextColor", saved!!.getString(AuxBarT9SymbolsDialog.TEXT_REF))
+            assertEquals(0x00123456, saved!!.getInt(AuxBarT9SymbolsDialog.SHADOW_COLOR))
+            assertEquals("theme:keyShadowColor", saved!!.getString(AuxBarT9SymbolsDialog.SHADOW_REF))
         } finally {
             ShadowDialog.getShownDialogs().toList().forEach { it.dismiss() }
             page.pause().stop().destroy()
