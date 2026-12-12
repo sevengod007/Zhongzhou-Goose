@@ -49,7 +49,13 @@ internal object AuxBarT9SymbolsDialog {
         }
         content.addView(TextInputLayout(context).apply {
             hint = context.getString(R.string.text_keyboard_layout_aux_bar_t9_symbols_title)
-            addView(symbols, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(
+                symbols,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
         })
         val background = MaterialButton(context).apply {
             tag = BACKGROUND_BUTTON_TAG
