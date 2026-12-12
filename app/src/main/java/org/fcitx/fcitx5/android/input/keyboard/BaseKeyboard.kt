@@ -190,6 +190,13 @@ abstract class BaseKeyboard(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (!::keyRows.isInitialized) return
+        // A fresh auxiliary bar has no laid-out height yet. Size its function keys
+        // from this measurement, not from icon/text WRAP_CONTENT or the old bounds.
+        // Re-solve the constraints now so the first layout already reserves their
+        // final height, even when an icon-theme refresh keeps the keyboard size.
+        if (relayoutAuxBarLastKeyHolder(auxBarInnerContainer?.measuredHeight ?: 0)) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
         val letterKeys = keyRows.asSequence().flatMap { it.children }
             .filterIsInstance<TextKeyView>()
             .filter { it.visibility == View.VISIBLE && it.measuredWidth > 0 && it.measuredHeight > 0 &&
@@ -579,9 +586,15 @@ abstract class BaseKeyboard(
     private var auxBarLastKeyDefs: List<KeyDef> = emptyList()
     private var auxBarSymbolAdapter: AuxBarSymbolAdapter? = null
     private var auxBarCustomRowHeights: List<Float?> = emptyList()
+    // Recalculate a WRAP_CONTENT holder's child heights outside its parent's
+    // layout callback, so their requestLayout() starts a fresh measure pass.
+    // Icon-theme refreshes also rebuild this bar without changing its bounds.
     private val auxBarInnerLayoutListener =
-        View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            relayoutAuxBarLastKeyHolder()
+        View.OnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+            view.post {
+                // A second reload may already have replaced this auxiliary bar.
+                if (view === auxBarInnerContainer) relayoutAuxBarLastKeyHolder()
+            }
         }
     // scrollable 容器高度变化时重排自定义按键高度；挂在容器自身上，随容器一起回收。
     private val auxBarScrollableContainerLayoutListener =
@@ -1454,16 +1467,17 @@ abstract class BaseKeyboard(
         container.removeAllViews()
     }
 
-    /** 功能键按原行高语义分配，但总高度不侵占符号／音节区的一半以上。 */
-    private fun relayoutAuxBarLastKeyHolder() {
-        val holder = auxBarLastKeyHolder ?: return
-        if (holder.visibility != View.VISIBLE || holder.childCount == 0) return
-        val total = auxBarInnerContainer?.height ?: 0
-        if (total <= 0) return
+    /** 功能键按原行高语义分配；返回是否需要重新测量父容器。 */
+    private fun relayoutAuxBarLastKeyHolder(
+        total: Int = auxBarInnerContainer?.height ?: 0
+    ): Boolean {
+        val holder = auxBarLastKeyHolder ?: return false
+        if (holder.visibility != View.VISIBLE || holder.childCount == 0 || total <= 0) return false
         val heights = AuxBarT9Layout.functionKeyHeights(
             total, keyRows.size, auxBarCustomRowHeights,
             rowHeightPercents.lastOrNull() ?: defaultRowHeightPercent(keyRows.size)
         )
+        var changed = false
         for (index in 0 until holder.childCount) {
             val child = holder.getChildAt(index)
             val h = heights.getOrElse(index) { 0 }
@@ -1472,8 +1486,10 @@ abstract class BaseKeyboard(
             if (lp.height != h) {
                 lp.height = h
                 child.layoutParams = lp
+                changed = true
             }
         }
+        return changed
     }
 
     /**

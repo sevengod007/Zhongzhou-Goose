@@ -31,6 +31,8 @@ import org.fcitx.fcitx5.android.core.StrokeFilterState
 import org.fcitx.fcitx5.android.core.StrokeOperation
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
+import org.fcitx.fcitx5.android.data.theme.IconTheme
+import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
 import org.fcitx.fcitx5.android.data.theme.ThemeSurface
@@ -757,6 +759,128 @@ class AuxiliaryT9ModeTest {
                         calls.map { (it as KeyAction.FcitxKeyAction).act })
                 } else assertTrue(calls.isEmpty())
             }
+        }
+    }
+
+    private fun assertFunctionGeometry(keyboard: BaseKeyboard, defs: List<KeyDef>) {
+        assertFunctions(keyboard, defs)
+        val fixed = holder(keyboard)
+        val expected = AuxBarT9Layout.functionKeyHeights(keyboard.height, 4,
+            defs.map { it.rowHeightPercent }, 25f)
+        assertEquals("The WRAP_CONTENT holder must be remeasured, not just its children",
+            expected.sum(), fixed.measuredHeight)
+        assertEquals(expected.sum(), fixed.height)
+        var top = 0
+        for (index in expected.indices) {
+            val item = fixed.getChildAt(index)
+            assertEquals(expected[index], item.layoutParams.height)
+            assertEquals(expected[index], item.measuredHeight)
+            assertEquals(expected[index], item.height)
+            assertEquals(top, item.top)
+            assertEquals(expected[index], (item.tag as KeyView).height)
+            top += expected[index]
+        }
+        val viewport = rectIn(keyboard, recycler(keyboard))
+        assertEquals(rectIn(keyboard, fixed).top, viewport.bottom)
+        assertEquals(keyboard.height - expected.sum(), viewport.height())
+        val rv = recycler(keyboard)
+        assertFalse(rv.hasPendingAdapterUpdates())
+        val rows = AuxBarT9Layout.itemHeights(rv.height, rv.adapter!!.itemCount, 6.5f)
+        visibleItems(rv).forEach { item ->
+            val index = rv.getChildAdapterPosition(item)
+            assertTrue(index in rows.indices)
+            assertEquals(rows[index], item.height)
+        }
+    }
+
+    @Test fun iconThemeSwitchAtUnchangedBoundsRemeasuresFunctionsAndViewport() {
+        val previous = IconThemeManager.activeTheme
+        val plain = IconTheme(name = "T9 geometry plain")
+        val icon = """<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle"><solid android:color="#ff4080"/></shape>"""
+        val decorated = IconTheme(name = "T9 geometry icons",
+            icons = mapOf("keys.letter.a" to icon, "keys.letter.q" to icon))
+        try {
+            for (side in sides) for (count in listOf(1, 4)) {
+                IconThemeManager.selectTheme(plain)
+                val custom = customKeys(count)
+                withKeyboard(side, custom) { keyboard ->
+                    for (encoded in listOf(false, true)) {
+                        tabs(keyboard, if (encoded) 15 else 0)
+                        for (theme in listOf(decorated, plain, decorated, plain)) {
+                            val oldHolder = holder(keyboard)
+                            IconThemeManager.selectTheme(theme)
+                            // KeyboardWindow's listener first rebuilds the current keyboard,
+                            // then refreshes every cached keyboard's icon slots.
+                            keyboard.refreshStyle()
+                            keyboard.refreshIconTheme()
+                            settle() // No resize or new engine actions to rescue the layout.
+                            assertEquals(400, keyboard.height)
+                            assertNotSame(oldHolder, holder(keyboard))
+                            assertEquals(if (encoded) AuxBarAdapter::class.java else
+                                AuxBarSymbolAdapter::class.java, recycler(keyboard).adapter!!.javaClass)
+                            assertFunctionGeometry(keyboard, custom)
+                        }
+                    }
+                }
+            }
+        } finally { IconThemeManager.selectTheme(previous) }
+    }
+
+    @Test fun iconThemeRebuildAllocatesFunctionsBeforeTheFirstLayoutCallback() {
+        val previous = IconThemeManager.activeTheme
+        try {
+            for (side in sides) for (count in listOf(1, 4)) {
+                val custom = customKeys(count)
+                withKeyboard(side, custom) { keyboard ->
+                    for ((index, height) in listOf(400, 520, 240, 400).withIndex()) {
+                        IconThemeManager.selectTheme(IconTheme(name = "T9 first measure $index"))
+                        keyboard.refreshStyle()
+                        keyboard.refreshIconTheme()
+                        // Inspect the first real measure, before any layout callback or
+                        // posted corrective task can rescue a WRAP_CONTENT function row.
+                        keyboard.measure(
+                            View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY),
+                            View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY)
+                        )
+                        val expected = AuxBarT9Layout.functionKeyHeights(height, 4,
+                            custom.map { it.rowHeightPercent }, 25f)
+                        val fixed = holder(keyboard)
+                        assertEquals(expected.sum(), fixed.measuredHeight)
+                        assertEquals(height - expected.sum(), recycler(keyboard).measuredHeight)
+                        for (i in expected.indices) {
+                            val item = fixed.getChildAt(i)
+                            assertEquals(expected[i], item.layoutParams.height)
+                            assertEquals(expected[i], item.measuredHeight)
+                        }
+                        layout(keyboard, height = height)
+                        assertFunctionGeometry(keyboard, custom)
+                    }
+                }
+            }
+        } finally { IconThemeManager.selectTheme(previous) }
+    }
+
+    @Test fun consecutiveRebuildsAndResizeIgnoreDetachedAuxiliaryLayoutCallbacks() {
+        for (side in sides) withKeyboard(side, customKeys(2)) { keyboard ->
+            val custom = ReflectionHelpers.getField<List<KeyDef>>(keyboard, "auxBarLastKeyDefs")
+            val old = holder(keyboard)
+            val oldHeight = old.height
+            val oldParams = (0 until old.childCount).map { old.getChildAt(it).layoutParams.height }
+            val oldInner = old.parent as ViewGroup
+            // Queue a real layout callback on the outgoing tree, then replace it twice
+            // before its posted height work can run.
+            oldInner.layout(oldInner.left, oldInner.top, oldInner.right, oldInner.bottom + 37)
+            keyboard.refreshStyle()
+            keyboard.refreshStyle()
+            keyboard.refreshIconTheme()
+            layout(keyboard, height = 520)
+            assertNotSame(old, holder(keyboard))
+            assertNull(oldInner.parent)
+            assertEquals(oldHeight, old.height)
+            assertEquals(oldParams, (0 until old.childCount).map { old.getChildAt(it).layoutParams.height })
+            assertFunctionGeometry(keyboard, custom)
+            layout(keyboard, height = 240)
+            assertFunctionGeometry(keyboard, custom)
         }
     }
 
