@@ -4987,13 +4987,22 @@ class AuxBarKeyAdapter(
     private var attachedRecyclerView: RecyclerView? = null
     private var lastHorizontalWidth: Int = -1
     private val horizontalLayoutChangeListener =
-        View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+        View.OnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
             if (vertical) return@OnLayoutChangeListener
             val width = right - left
             val oldWidth = oldRight - oldLeft
             if (width > 0 && width != oldWidth && width != lastHorizontalWidth) {
                 lastHorizontalWidth = width
-                notifyDataSetChanged()
+                // View.layout() clears FORCE_LAYOUT after these listeners. Notify only
+                // after it returns, so the width-dependent rebind gets a fresh layout.
+                val rv = view as RecyclerView
+                rv.post {
+                    // A mode switch or another resize may have superseded this callback.
+                    if (attachedRecyclerView === rv && rv.adapter === this@AuxBarKeyAdapter &&
+                        rv.width == width && lastHorizontalWidth == width) {
+                        notifyDataSetChanged()
+                    }
+                }
             }
         }
 

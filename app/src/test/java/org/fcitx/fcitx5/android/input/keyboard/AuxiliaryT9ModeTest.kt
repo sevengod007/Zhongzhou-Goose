@@ -394,6 +394,49 @@ class AuxiliaryT9ModeTest {
         }
     }
 
+    @Test fun horizontalFallbackFirstLayoutAndResizeStaySettled() {
+        for (position in listOf(AuxBarPosition.Top, AuxBarPosition.Bottom)) {
+            for (count in listOf(1, 3)) {
+                withKeyboard(position, customKeys(count), pin = false) { keyboard ->
+                    val rv = recycler(keyboard)
+                    val fallback = requireNotNull(rv.adapter)
+                    fun assertSettledWidths() {
+                        assertSame(fallback, rv.adapter)
+                        assertEquals(count, fallback.itemCount)
+                        assertEquals(View.VISIBLE, rv.visibility)
+                        assertTrue("Horizontal viewport must be measured", rv.width > 0 && rv.height > 0)
+                        assertFalse("Width refresh must finish without an external RV layout request",
+                            rv.hasPendingAdapterUpdates())
+                        assertFalse(ReflectionHelpers.getField<Boolean>(rv, "contentClipEnabled"))
+                        val expectedWidth = (rv.width - rv.paddingLeft - rv.paddingRight) / count
+                        assertTrue(expectedWidth > 0)
+                        assertEquals(count, rv.childCount)
+                        for (index in 0 until count) {
+                            val item = requireNotNull(rv.findViewHolderForAdapterPosition(index)).itemView
+                            assertEquals(expectedWidth, item.layoutParams.width)
+                            assertEquals(expectedWidth, item.measuredWidth)
+                            assertEquals(expectedWidth, item.width)
+                        }
+                    }
+                    // Check the initial settled layout without an extra RV requestLayout().
+                    assertSettledWidths()
+                    for (width in listOf(333, 641, 500)) {
+                        layout(keyboard, width = width)
+                        assertSettledWidths()
+                        tick(160)
+                        assertSettledWidths()
+                    }
+                    tabs(keyboard, 12)
+                    tabs(keyboard, 0)
+                    assertSettledWidths()
+                    keyboard.updateTheme(ThemePreset.PixelDark)
+                    settle()
+                    assertSettledWidths()
+                }
+            }
+        }
+    }
+
     @Test fun explicitMergedColorAndAlphaSurviveModeAndThemeUpdates() {
         val stroke = ThemeManager.prefs.keyBorderStroke
         val oldStroke = stroke.getValue()
