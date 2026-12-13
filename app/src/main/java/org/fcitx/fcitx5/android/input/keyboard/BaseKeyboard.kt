@@ -569,7 +569,7 @@ abstract class BaseKeyboard(
     private var auxBarInnerContainer: ConstraintLayout? = null
     private var auxBarScrollableAdapter: AuxBarAdapter? = null
     private var auxBarPinnedAdapter: AuxBarAdapter? = null
-    private var auxBarScrollableRv: RecyclerView? = null
+    private var auxBarScrollableRv: AuxBarRecyclerView? = null
     private var auxBarKeyAdapter: AuxBarKeyAdapter? = null
     private var mainGridContainer: ConstraintLayout? = null
     // 纵向（Left/Right）辅助栏的自定义按键 scrollable 区容器：保留现有
@@ -937,7 +937,8 @@ abstract class BaseKeyboard(
             val auxBarInnerLayout = constraintLayout()
             // 横向（Top/Bottom）与纵向（Left/Right）tabs 都使用 RecyclerView；
             // 纵向自定义辅助按键仍由下方的 LinearLayout 单独承载。
-            val scrollableRv = recyclerView {
+            val scrollableRv = AuxBarRecyclerView(context).apply {
+                id = View.generateViewId()
                 layoutManager = LinearLayoutManager(context).apply {
                     orientation = if (isVertical) {
                         LinearLayoutManager.VERTICAL
@@ -1229,6 +1230,7 @@ abstract class BaseKeyboard(
             applyVerticalAuxBarContent(scrollable, pinned, customKeys)
             return
         }
+        auxBarScrollableRv?.clearT9ContentClip()
         val rv = auxBarScrollableRv
         val adapter = if (hasTabs) auxBarScrollableAdapter else auxBarKeyAdapter
         if (rv?.adapter !== adapter) {
@@ -1261,6 +1263,7 @@ abstract class BaseKeyboard(
         val container = auxBarScrollableContainer ?: return
         val tabsRv = auxBarScrollableRv ?: return
         val scrollableAdapter = auxBarScrollableAdapter ?: return
+        tabsRv.clearT9ContentClip()
         tabsRv.background = null
         scrollableAdapter.setGrouped(false)
         auxBarKeyAdapter?.setGrouped(false)
@@ -1371,6 +1374,8 @@ abstract class BaseKeyboard(
         val h = dp((if (landscape) prefs.keyHorizontalMarginLandscape else prefs.keyHorizontalMargin).getValue())
         val v = dp((if (landscape) prefs.keyVerticalMarginLandscape else prefs.keyVerticalMargin).getValue())
         val radius = dp(prefs.auxBarRadius.getValue().toFloat())
+        // Derive the content clip from the very same geometry as this surface.
+        auxBarScrollableRv?.setT9ContentClip(h, v, radius)
         // 显式色和颜色引用（包括透明 0）优先于点九贴图和主题的无边框选项。
         val t9 = auxBarConfig?.t9
         val color = t9?.let {

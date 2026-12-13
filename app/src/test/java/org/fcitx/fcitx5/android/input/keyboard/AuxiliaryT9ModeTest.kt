@@ -7,6 +7,7 @@ package org.fcitx.fcitx5.android.input.keyboard
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.os.Looper
@@ -318,6 +319,78 @@ class AuxiliaryT9ModeTest {
             assertSame(symbolAdapter, rv.adapter)
             assertSame(decoration, edgeDecoration(rv))
             fixed.forEachIndexed { index, key -> assertSame(key, fixedKeys(keyboard)[index]) }
+        }
+    }
+
+    private fun assertMergedContentClip(rv: RecyclerView, h: Int, v: Int, radius: Float) {
+        assertTrue(rv is AuxBarRecyclerView)
+        assertTrue(ReflectionHelpers.getField<Boolean>(rv, "contentClipEnabled"))
+        assertEquals(RectF(h.toFloat(), v.toFloat(), (rv.width - h).toFloat(), (rv.height - v).toFloat()),
+            ReflectionHelpers.getField<RectF>(rv, "contentBounds"))
+        assertEquals(radius, ReflectionHelpers.getField<Float>(rv, "contentRadius"), 0f)
+        assertEquals(0, rv.paddingLeft)
+        assertEquals(0, rv.paddingTop)
+        assertEquals(0, rv.paddingRight)
+        assertEquals(0, rv.paddingBottom)
+    }
+
+    @Test fun mergedContentClipFollowsBothListsThemeMarginsAndResizeWithoutMovingFunctionKeys() {
+        val prefs = ThemeManager.prefs
+        val h = prefs.keyHorizontalMargin
+        val v = prefs.keyVerticalMargin
+        val r = prefs.auxBarRadius
+        val old = Triple(h.getValue(), v.getValue(), r.getValue())
+        try {
+            h.setValue(4); v.setValue(6); r.setValue(18)
+            for (side in sides) withKeyboard(side, customKeys(2), backgroundColor = 0) { keyboard ->
+                val rv = recycler(keyboard)
+                val fixed = fixedKeys(keyboard)
+                val density = keyboard.resources.displayMetrics.density
+                fun px(value: Int) = (value * density).toInt()
+                for ((marginH, marginV, corner) in listOf(Triple(4, 6, 18), Triple(7, 10, 24))) {
+                    h.setValue(marginH); v.setValue(marginV); r.setValue(corner)
+                    keyboard.updateTheme(ThemePreset.PixelDark)
+                    settle()
+                    for (encoded in listOf(false, true, false)) {
+                        tabs(keyboard, if (encoded) 15 else 0)
+                        assertSame(rv, recycler(keyboard))
+                        for (height in listOf(400, 333)) {
+                            layout(keyboard, height)
+                            assertMergedContentClip(rv, px(marginH), px(marginV), corner * density)
+                            val bounds = fixed.map { rectIn(keyboard, it) }
+                            rv.scrollBy(0, 19)
+                            settle()
+                            assertMergedContentClip(rv, px(marginH), px(marginV), corner * density)
+                            val heights = AuxBarT9Layout.itemHeights(rv.height, rv.adapter!!.itemCount, 6.5f)
+                            visibleItems(rv).forEach { item ->
+                                assertEquals(heights[rv.getChildAdapterPosition(item)], item.height)
+                            }
+                            fixed.forEachIndexed { index, key ->
+                                assertSame(key, fixedKeys(keyboard)[index])
+                                assertEquals(bounds[index], rectIn(keyboard, key))
+                            }
+                        }
+                    }
+                }
+                h.setValue(4); v.setValue(6); r.setValue(18)
+            }
+        } finally {
+            h.setValue(old.first); v.setValue(old.second); r.setValue(old.third)
+        }
+    }
+
+    @Test fun ordinaryAuxiliaryModesNeverAcquireTheMergedContentClip() {
+        for (position in listOf(AuxBarPosition.Left, AuxBarPosition.Right,
+            AuxBarPosition.Top, AuxBarPosition.Bottom)) {
+            withKeyboard(position, customKeys(1), pin = false) { keyboard ->
+                val rv = recycler(keyboard)
+                for (count in listOf(0, 12, 0)) {
+                    tabs(keyboard, count)
+                    keyboard.updateTheme(ThemePreset.PixelDark)
+                    settle()
+                    assertFalse(ReflectionHelpers.getField<Boolean>(rv, "contentClipEnabled"))
+                }
+            }
         }
     }
 
