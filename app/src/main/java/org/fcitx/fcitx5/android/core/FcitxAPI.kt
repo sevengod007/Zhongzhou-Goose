@@ -50,6 +50,9 @@ interface FcitxAPI {
 
     val inputPanelCached: FcitxEvent.InputPanelEvent.Data
 
+    /** Evaluated in the input FIFO, after any outstanding digit keys. */
+    suspend fun isCalculatorInput(): Boolean = false
+
     /** A visible preedit frame has presented this transient hint; stale IDs are ignored. */
     suspend fun statusHintPresented(hintId: Long, frameUptimeMillis: Long) {}
 

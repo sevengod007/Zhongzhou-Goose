@@ -946,6 +946,11 @@ abstract class BaseKeyboard(
                         LinearLayoutManager.HORIZONTAL
                     }
                 }
+                // The system focus overlay covers the entire list, including the margins
+                // outside the T9 key face. Keep row press feedback and focus navigation.
+                if (isVertical && auxBarConfig.pinLastKey && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setDefaultFocusHighlightEnabled(false)
+                }
                 isNestedScrollingEnabled = isVertical
                 overScrollMode = OVER_SCROLL_NEVER
                 // 系统滚动条会缩进到按钮内侧，改为自绘并贴靠最右边缘（超过 5 个音节才会出现）。
@@ -977,7 +982,10 @@ abstract class BaseKeyboard(
                 }
             }
             scrollableRv.adapter = scrollableAdapter
-            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize, ::commitText)
+            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize) { symbol ->
+                val action = KeyAction.CommitAction(symbol, t9CalculatorKey(symbol))
+                keyActionListener?.onKeyAction(action, KeyActionListener.Source.Keyboard)
+            }
             val keyAdapter = AuxBarKeyAdapter(
                 vertical = isVertical,
                 onItemRemoved = ::unregisterAuxBarKeyView,

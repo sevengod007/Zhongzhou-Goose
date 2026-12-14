@@ -300,6 +300,29 @@ class AuxiliaryT9ModeTest {
         }
     }
 
+    @Test fun t9ListDoesNotPaintAFocusRectangleWhenReturningToSymbols() {
+        for (side in sides) withKeyboard(side, customKeys(1)) { keyboard ->
+            val rv = recycler(keyboard)
+            assertFalse(rv.getDefaultFocusHighlightEnabled())
+            tabs(keyboard, 12)
+            tabs(keyboard, 0)
+            assertSame(rv, recycler(keyboard))
+            assertFalse(rv.getDefaultFocusHighlightEnabled())
+            assertSymbolAdapter(keyboard)
+        }
+    }
+
+    @Test fun onlySingleOperatorsOfferACalculatorKeyAndKeepTheirOriginalLiteral() {
+        val symbols = listOf("+", "×", "÷", "V", "……", "++")
+        withKeyboard(sides.first(), customKeys(1), symbols = symbols) { keyboard ->
+            val calls = mutableListOf<KeyAction.CommitAction>()
+            keyboard.keyActionListener = KeyActionListener { action, _ -> calls += action as KeyAction.CommitAction }
+            symbols.indices.forEach { tap(keyboard, reveal(keyboard, it)) }
+            assertEquals(symbols, calls.map { it.text })
+            assertEquals(listOf('+', '*', '/', null, null, null), calls.map { it.calculatorKey })
+        }
+    }
+
     @Test fun symbolsAndSyllablesShareRecyclerSurfaceAndScrollbarButNotFunctionKeys() {
         for (side in sides) withKeyboard(side, customKeys(9)) { keyboard ->
             val rv = recycler(keyboard)

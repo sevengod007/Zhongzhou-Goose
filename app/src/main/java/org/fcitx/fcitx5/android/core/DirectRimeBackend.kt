@@ -647,6 +647,14 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun selectGlobal(idx: Int) = idx >= 0 && performAction(11, idx)?.ready == true
     override suspend fun selectCandidateIfCurrent(idx: Int, global: Boolean, expected: CandidateActionContext) =
         idx >= 0 && performAction(if (global) 11 else 1, idx, expected)?.ready == true
+    override suspend fun isCalculatorInput(): Boolean = onOwner {
+        val value = snapshot ?: return@onOwner false
+        if (!started || maintenance || !value.ready || value.generation != inputSession || value.ascii || bypassesRime() ||
+            !DirectRimeCandidateSequence.isWanxiangSchema(value.schema)) return@onOwner false
+        // Wanxiang matches ^V.*$ on raw input; its displayed preedit may be reformatted.
+        Native.rawInput(value.generation, value.revision)?.text?.startsWith('V') == true
+    }
+
     override suspend fun isEmpty() = onOwner { snapshot?.preedit.isNullOrEmpty() }
     override suspend fun reset() { onOwner { act(0) } }
     override suspend fun moveCursor(position: Int) { onOwner { interactionTargets.moveCursor(position, inputSession, null) } }
