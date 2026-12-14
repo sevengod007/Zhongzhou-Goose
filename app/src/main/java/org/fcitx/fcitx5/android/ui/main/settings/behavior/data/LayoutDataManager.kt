@@ -149,6 +149,48 @@ class LayoutDataManager(private val context: Context) {
         saved
     }
 
+    /** Decode into a standalone manager; the receiver writes it only after confirmation. */
+    internal fun loadSharedLayout(jsonText: String): Boolean {
+        val parsed = parseJsonText(jsonText, "share-import", fallbackToDefault = false)
+        if (!hasParsedLayoutContent(parsed)) return false
+        applyParsedLayout(parsed, migrateSwipeFields = false)
+        return true
+    }
+
+    private fun applyParsedLayout(
+        parsed: Map<String, List<List<Map<String, Any?>>>>,
+        migrateSwipeFields: Boolean
+    ) {
+        entries.clear()
+        layoutHeightPercentOverrides.clear()
+        layoutHeightPercentOverridesLandscape.clear()
+        layoutAuxBarConfigs.clear()
+        layoutCandidateFilterModes.clear()
+        layoutAuxBarKeys.clear()
+        // 将解析结果复制到 entries
+        parsed.toSortedMap().forEach { (k, v) ->
+            entries[k] = v.map { row ->
+                row.map { key -> key.toMutableMap() }.toMutableList()
+            }.toMutableList()
+        }
+        if (migrateSwipeFields) {
+            LayoutJsonUtils.migrateDirectionalSwipeFields(
+                entries,
+                legacyTargetIsUp = legacySwipeTargetIsUp()
+            )
+        }
+        layoutHeightPercentOverrides.putAll(lastParsedLayoutHeightPercentOverrides)
+        layoutHeightPercentOverridesLandscape.putAll(lastParsedLayoutHeightPercentOverridesLandscape)
+        layoutAuxBarConfigs.putAll(lastParsedLayoutAuxBarConfigs)
+        layoutCandidateFilterModes.putAll(lastParsedLayoutCandidateFilterModes)
+        layoutAuxBarKeys.putAll(
+            lastParsedLayoutAuxBarKeys.mapValues { (_, keys) ->
+                keys.map { it.toMutableMap() }.toMutableList()
+            }
+        )
+        pruneLayoutHeightOverrides()
+    }
+
     /** Capture UI-owned data once, including nested macro maps/lists. IO only sees this copy. */
     internal fun captureSaveSnapshot(): LayoutDataManager {
         pruneLayoutHeightOverrides()
@@ -187,12 +229,6 @@ class LayoutDataManager(private val context: Context) {
     private fun copyKey(key: Map<String, Any?>): MutableMap<String, Any?> = copyValue(key) as MutableMap<String, Any?>
 
     fun loadFromFile(file: File?): Boolean {
-        entries.clear()
-        layoutHeightPercentOverrides.clear()
-        layoutHeightPercentOverridesLandscape.clear()
-        layoutAuxBarConfigs.clear()
-        layoutCandidateFilterModes.clear()
-        layoutAuxBarKeys.clear()
         lastLoadWarning = null
         lastParseFailure = null
         
@@ -208,29 +244,8 @@ class LayoutDataManager(private val context: Context) {
             lastLoadWarning = LoadWarning.ParseFailed(file!!.name, lastParseFailure)
         }
         
-        // 将解析结果复制到 entries
-        parsed.toSortedMap().forEach { (k, v) ->
-            entries[k] = v.map { row ->
-                row.map { key -> key.toMutableMap() }.toMutableList()
-            }.toMutableList()
-        }
-        if (fileHasContent) {
-            LayoutJsonUtils.migrateDirectionalSwipeFields(
-                entries,
-                legacyTargetIsUp = legacySwipeTargetIsUp()
-            )
-        }
-        layoutHeightPercentOverrides.putAll(lastParsedLayoutHeightPercentOverrides)
-        layoutHeightPercentOverridesLandscape.putAll(lastParsedLayoutHeightPercentOverridesLandscape)
-        layoutAuxBarConfigs.putAll(lastParsedLayoutAuxBarConfigs)
-        layoutCandidateFilterModes.putAll(lastParsedLayoutCandidateFilterModes)
-        layoutAuxBarKeys.putAll(
-            lastParsedLayoutAuxBarKeys.mapValues { (_, keys) ->
-                keys.map { it.toMutableMap() }.toMutableList()
-            }
-        )
-        pruneLayoutHeightOverrides()
-        
+        applyParsedLayout(parsed, migrateSwipeFields = fileHasContent)
+
         // 确保至少有一个布局
         // Metadata-only owners deliberately have no row entry; runtime keeps its old fallback.
         if (entries.isEmpty() && layoutCandidateFilterModes.isEmpty()) {
