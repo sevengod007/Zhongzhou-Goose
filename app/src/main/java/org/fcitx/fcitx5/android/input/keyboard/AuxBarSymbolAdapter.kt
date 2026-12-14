@@ -22,7 +22,7 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import java.util.WeakHashMap
 import kotlin.math.abs
 
-/** Text-only T9 entries. Each Unicode symbol is sent as a virtual keysym through Rime. */
+/** Text-only T9 entries. They never inherit a key's macro, swipe, repeat or popup. */
 internal class AuxBarSymbolAdapter(
     private var theme: Theme,
     private val vMargin: Int,

@@ -24,7 +24,7 @@ import org.fcitx.fcitx5.android.core.StrokeFilterState
 import org.fcitx.fcitx5.android.core.StrokeOperation
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
-import org.fcitx.fcitx5.android.input.broadcast.PagedCandidateReceiver
+import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.PreeditEmptyStateComponent
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
@@ -49,7 +49,7 @@ import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 
 class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWindow::class), EssentialWindow,
-    PagedCandidateReceiver, NumericLayoutFallbackListener {
+    InputBroadcastReceiver, NumericLayoutFallbackListener {
 
     private val service by manager.inputMethodService()
     private val fcitx by manager.fcitx()
@@ -887,11 +887,6 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
             lastAuxActions = auxActions
             applyAuxActions(auxActions)
         }
-    }
-
-    override fun onPagedCandidateUpdate(data: FcitxEvent.PagedCandidateEvent.Data) {
-        candidateEmpty = data.candidates.isEmpty()
-        updateCompositionState()
     }
 
     override fun onAttached() {

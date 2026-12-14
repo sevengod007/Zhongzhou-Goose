@@ -26,9 +26,6 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.CandidateTabActionContext
 import org.fcitx.fcitx5.android.core.CandidateTabActionTarget
-import org.fcitx.fcitx5.android.core.KeyCodec
-import org.fcitx.fcitx5.android.core.KeyStates
-import org.fcitx.fcitx5.android.core.KeySym
 import org.fcitx.fcitx5.android.core.StrokeActionContext
 import org.fcitx.fcitx5.android.core.StrokeActionTarget
 import org.fcitx.fcitx5.android.core.StrokeFilterState
@@ -296,11 +293,7 @@ class AuxiliaryT9ModeTest {
                     }
                     assertSame(defs, ReflectionHelpers.getField<List<KeyDef>>(keyboard, "auxBarLastKeyDefs"))
                 }
-                assertEquals(symbols.flatMap { symbol ->
-                    symbol.codePoints().toArray().map { codePoint ->
-                        KeyAction.SymAction(KeySym(KeyCodec.fromUnicode(codePoint)), KeyStates.Virtual)
-                    }
-                }, calls)
+                assertEquals(symbols, calls.map { (it as KeyAction.CommitAction).text })
                 assertTrue(sources.all { it == KeyActionListener.Source.Keyboard })
                 assertTrue(rv.computeVerticalScrollOffset() > 0)
             }
@@ -1059,7 +1052,7 @@ class AuxiliaryT9ModeTest {
             assertTrue(rv.computeVerticalScrollOffset() > 0)
             assertTrue("List scrolling cannot trigger a symbol or function key", calls.isEmpty())
             tap(keyboard, reveal(keyboard, 14))
-            assertEquals(listOf(KeyAction.SymAction(KeySym(KeyCodec.fromUnicode("符号14".codePointAt(0))), KeyStates.Virtual)), calls.single())
+            assertEquals(listOf("符号14"), calls.map { (it as KeyAction.CommitAction).text })
         }
     }
 
@@ -1081,7 +1074,7 @@ class AuxiliaryT9ModeTest {
             }
             tabs(keyboard, 0)
             tap(keyboard, reveal(keyboard, 0))
-            assertEquals("整行符号……".codePoints().toArray().map { KeyAction.SymAction(KeySym(KeyCodec.fromUnicode(it)), KeyStates.Virtual) }, calls)
+            assertEquals(listOf("整行符号……"), calls.map { (it as KeyAction.CommitAction).text })
         }
     }
 
