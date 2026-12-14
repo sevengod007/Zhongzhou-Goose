@@ -53,6 +53,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.AuxBarAction
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
 import org.fcitx.fcitx5.android.core.InputMethodEntry
+import org.fcitx.fcitx5.android.core.KeyCodec
 import org.fcitx.fcitx5.android.core.KeyState
 import org.fcitx.fcitx5.android.core.KeyStates
 import org.fcitx.fcitx5.android.core.KeySym
@@ -977,7 +978,7 @@ abstract class BaseKeyboard(
                 }
             }
             scrollableRv.adapter = scrollableAdapter
-            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize, ::commitText)
+            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize, ::onT9Symbol)
             val keyAdapter = AuxBarKeyAdapter(
                 vertical = isVertical,
                 onItemRemoved = ::unregisterAuxBarKeyView,
@@ -4565,6 +4566,20 @@ abstract class BaseKeyboard(
     /**
      * Commit text
      */
+    private fun onT9Symbol(symbol: String) {
+        val codePoints = symbol.codePoints().toArray()
+        if (codePoints.isEmpty()) return
+        for (codePoint in codePoints) {
+            val keysym = KeyCodec.fromUnicode(codePoint)
+            if (keysym == 0) {
+                // Symbols without a Unicode keysym (for example emoji) keep their literal path.
+                commitText(String(Character.toChars(codePoint)))
+            } else {
+                dispatchKeyAction(KeyAction.SymAction(KeySym(keysym), KeyStates.Virtual))
+            }
+        }
+    }
+
     private fun commitText(text: String) {
         keyActionListener?.onKeyAction(KeyAction.CommitAction(text), KeyActionListener.Source.Keyboard)
     }
