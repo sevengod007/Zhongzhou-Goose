@@ -49,8 +49,9 @@ class AuxBarStrokeReuseTest {
         var state = StrokeFilterState(available = true, context = owner.first)
         val calls = mutableListOf<AuxBarAction>()
         val parent = RecyclerView(owner.context)
+        val hits = mutableListOf<View>()
         val adapter = AuxBarAdapter(ThemePreset.PixelLight, 3, 4, position, 23f,
-            strokeState = { state }) { calls += it }
+            strokeState = { state }, onHit = { hits += it }) { calls += it }
         val holder = adapter.createViewHolder(parent, 0)
         val view get() = holder.view
         fun bind(value: AuxBarAction) {
@@ -69,6 +70,66 @@ class AuxBarStrokeReuseTest {
             val event = MotionEvent.obtain(0, 20, action, fingers, properties, coords,
                 0, 0, 1f, 1f, 0, 0, 0, flags)
             try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+        }
+    }
+
+    @Test fun onlyConfirmedFilterTapsEmitOneHitFromTheCurrentRow() {
+        val f = Fixture(this)
+        f.bind(stroke())
+        f.touch(MotionEvent.ACTION_DOWN)
+        f.touch(MotionEvent.ACTION_CANCEL)
+        f.touch(MotionEvent.ACTION_DOWN)
+        f.state = StrokeFilterState(available = true, context = next)
+        f.touch(MotionEvent.ACTION_UP)
+        assertTrue(f.hits.isEmpty())
+        assertTrue(f.calls.isEmpty())
+        for (item in listOf(stroke(next), syllable)) {
+            f.bind(item)
+            f.touch(MotionEvent.ACTION_DOWN)
+            f.touch(MotionEvent.ACTION_UP)
+        }
+        assertEquals(listOf(stroke(next), syllable), f.calls)
+        assertEquals(listOf(f.view, f.view), f.hits)
+    }
+
+    @Test fun symbolsOnlyEmitHitsForTapsAndRespectRippleMode() {
+        val prefs = ThemeManager.prefs
+        val ripple = prefs.keyRippleMode.getValue()
+        val jelly = prefs.keyJellyEnabled.getValue()
+        try {
+            prefs.keyJellyEnabled.setValue(false)
+            val hits = mutableListOf<View>()
+            val commits = mutableListOf<String>()
+            val adapter = AuxBarSymbolAdapter(ThemePreset.PixelLight, 3, 4, 23f,
+                onHit = { hits += it }) { commits += it }
+            adapter.updateSymbols(listOf("+"))
+            val holder = adapter.createViewHolder(RecyclerView(context), 0)
+            val view = holder.view
+            for (mode in org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode.values()) {
+                prefs.keyRippleMode.setValue(mode)
+                adapter.onBindViewHolder(holder, 0)
+                assertEquals(mode != org.fcitx.fcitx5.android.data.theme.ThemePrefs.KeyRippleMode.None,
+                    view.foreground is android.graphics.drawable.RippleDrawable)
+            }
+            view.layout(0, 0, 120, 90)
+            fun touch(action: Int, y: Float = 40f) {
+                val event = MotionEvent.obtain(0, 20, action, 60f, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_MOVE, 150f)
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_CANCEL)
+            assertTrue(hits.isEmpty())
+            assertTrue(commits.isEmpty())
+            touch(MotionEvent.ACTION_DOWN)
+            touch(MotionEvent.ACTION_UP)
+            assertEquals(listOf(view), hits)
+            assertEquals(listOf("+"), commits)
+        } finally {
+            prefs.keyRippleMode.setValue(ripple)
+            prefs.keyJellyEnabled.setValue(jelly)
         }
     }
 

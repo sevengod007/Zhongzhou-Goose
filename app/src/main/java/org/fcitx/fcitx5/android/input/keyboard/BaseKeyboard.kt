@@ -562,7 +562,7 @@ abstract class BaseKeyboard(
     private val spreadRippleRequest: (KeyView, Float, Float) -> Unit = { key, _, _ -> requestKeyRipple(key) }
     // 「按键特效 / 落字特效」绘制层。无条件创建：键盘实例由 KeyboardWindow 缓存复用，
     // reloadLayout() 只在首次创建时跑一次，开关状态改为在触发时实时读偏好（见 refreshEffectPrefs）。
-    private val keyEffectRequest: (KeyView) -> Unit = { key ->
+    private val keyEffectRequest: (View) -> Unit = { key ->
         if (ThemeManager.prefs.keyEffectEnabled.getValue()) getService()?.inputView?.showKeyEffect(key)
     }
     private var cachedWaterRippleColor: Int? = null
@@ -979,7 +979,7 @@ abstract class BaseKeyboard(
                 .maxByOrNull { it.value }
                 ?.key ?: 16f
             val scrollableAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position,
-                keyTextSize, strokeState = { strokeFilterState }) { action ->
+                keyTextSize, strokeState = { strokeFilterState }, onHit = ::onAuxBarHit) { action ->
                 val target = action.strokeTarget
                 if (target != null) {
                     if (showsStrokeControls && strokeFilterState.available && target.context == strokeFilterState.context) {
@@ -990,7 +990,8 @@ abstract class BaseKeyboard(
                 }
             }
             scrollableRv.adapter = scrollableAdapter
-            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize) { symbol ->
+            val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize,
+                onHit = ::onAuxBarHit) { symbol ->
                 val action = KeyAction.CommitAction(symbol, t9CalculatorKey(symbol))
                 keyActionListener?.onKeyAction(action, KeyActionListener.Source.Keyboard)
             }
@@ -1029,7 +1030,8 @@ abstract class BaseKeyboard(
                 isVerticalScrollBarEnabled = false
                 isHorizontalScrollBarEnabled = false
             }
-            val pinnedAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position, keyTextSize) { action ->
+            val pinnedAdapter = AuxBarAdapter(theme, vMargin, hMargin, auxBarConfig.position,
+                keyTextSize, onHit = ::onAuxBarHit) { action ->
                 keyActionListener?.onKeyAction(KeyAction.AuxBarTrigger(action.tabTarget), KeyActionListener.Source.Keyboard)
             }
             pinnedRv.adapter = pinnedAdapter
@@ -2065,6 +2067,11 @@ abstract class BaseKeyboard(
                 layoutMarginRight = free / (row.last().appearance.percentWidth + free)
             }
         }
+    }
+
+    private fun onAuxBarHit(view: View) {
+        requestKeyRipple(view) // The shared layer exists only in Spread mode.
+        keyEffectRequest(view)
     }
 
     /**
@@ -4671,6 +4678,7 @@ class AuxBarAdapter(
     private val position: AuxBarPosition,
     private val keyTextSize: Float,
     private val strokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState = { org.fcitx.fcitx5.android.core.StrokeFilterState() },
+    private val onHit: (View) -> Unit = {},
     private val onTrigger: (AuxBarAction) -> Unit
 ) : RecyclerView.Adapter<AuxBarAdapter.ViewHolder>() {
 
@@ -4738,7 +4746,7 @@ class AuxBarAdapter(
         val ctx = parent.context
         radius = ctx.dp(ThemeManager.prefs.auxBarRadius.getValue().toFloat())
         val isHorizontal = position == AuxBarPosition.Top || position == AuxBarPosition.Bottom
-        val view = CustomGestureView(ctx).apply {
+        val view = AuxBarItemView(ctx, onHit).apply {
             val extraHPad = if (isHorizontal) ctx.dp(12) else 0
             setPadding(hMargin + extraHPad, vMargin, hMargin + extraHPad, vMargin)
             layoutParams = ViewGroup.LayoutParams(
@@ -4772,7 +4780,7 @@ class AuxBarAdapter(
     fun createItemView(parent: ViewGroup): View {
         val ctx = parent.context
         radius = ctx.dp(ThemeManager.prefs.keyRadius.getValue().toFloat())
-        val view = CustomGestureView(ctx).apply {
+        val view = AuxBarItemView(ctx, onHit).apply {
             setPadding(hMargin, vMargin, hMargin, vMargin)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -4804,7 +4812,10 @@ class AuxBarAdapter(
         val label = item.tag as? AutoScaleTextView ?: return
         label.text = action.text
         label.setFontTypeFace("key_main_font")
-        item.setOnClickListener { onTrigger(action) }
+        item.setOnClickListener {
+            (item as? AuxBarItemView)?.confirmedTap()
+            onTrigger(action)
+        }
     }
 
     private fun applyThemeStyling(view: CustomGestureView) {
@@ -4818,6 +4829,7 @@ class AuxBarAdapter(
                 addState(intArrayOf(android.R.attr.state_pressed),
                     InsetDrawable(ColorDrawable(theme.keyPressHighlightColor), hMargin, vMargin, hMargin, vMargin))
             }
+            (view as? AuxBarItemView)?.applyRipple(theme.keyPressHighlightColor, hMargin, vMargin)
             return
         }
         val drawHMargin = hMargin
@@ -4858,6 +4870,8 @@ class AuxBarAdapter(
                 )
             }
         }
+        (view as? AuxBarItemView)?.applyRipple(theme.keyPressHighlightColor, hMargin, vMargin,
+            if (keyBorder) radius else 0f)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
@@ -4881,6 +4895,7 @@ class AuxBarAdapter(
     override fun onViewRecycled(holder: ViewHolder) {
         boundHolders.remove(holder)
         holder.invalidateStrokeAction(emptyList())
+        (holder.view as? AuxBarItemView)?.resetEffects()
         super.onViewRecycled(holder)
     }
 
@@ -4937,6 +4952,7 @@ class AuxBarAdapter(
                 val selected = if (strokeTouchActive) pressedAction else action
                 if (view.isEnabled && selected != null && selected.enabled &&
                     (selected.strokeTarget == null || strokeIsCurrent(selected))) {
+                    (view as? AuxBarItemView)?.confirmedTap()
                     trigger(selected)
                 }
             }
@@ -4968,6 +4984,7 @@ class AuxBarAdapter(
 
         fun bind(value: AuxBarAction, onTrigger: (AuxBarAction) -> Unit,
             strokeState: () -> org.fcitx.fcitx5.android.core.StrokeFilterState) {
+            if (action != value) (view as? AuxBarItemView)?.resetEffects()
             if (action != value && (action?.strokeTarget != null || value.strokeTarget != null)) {
                 view.cancelGestures()
                 cancelStrokeTouch()

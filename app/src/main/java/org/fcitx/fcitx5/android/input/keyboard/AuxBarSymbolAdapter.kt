@@ -28,6 +28,7 @@ internal class AuxBarSymbolAdapter(
     private val vMargin: Int,
     private val hMargin: Int,
     private val keyTextSize: Float,
+    private val onHit: (View) -> Unit = {},
     private val onCommit: (String) -> Unit
 ) : RecyclerView.Adapter<AuxBarSymbolAdapter.ViewHolder>() {
     private var symbols: List<String> = emptyList()
@@ -71,13 +72,14 @@ internal class AuxBarSymbolAdapter(
             addState(intArrayOf(android.R.attr.state_pressed), InsetDrawable(
                 ColorDrawable(theme.keyPressHighlightColor), hMargin, vMargin, hMargin, vMargin))
         }
+        holder.view.applyRipple(theme.keyPressHighlightColor, hMargin, vMargin)
         holder.label.setFontTypeFace("key_main_font")
     }
 
     override fun getItemCount(): Int = symbols.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
-        val view = CustomGestureView(parent.context).apply {
+        val view = AuxBarItemView(parent.context, onHit).apply {
             setPadding(hMargin, vMargin, hMargin, vMargin)
             layoutParams = RecyclerView.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -113,11 +115,12 @@ internal class AuxBarSymbolAdapter(
 
     override fun onViewRecycled(holder: ViewHolder) {
         holder.cancelTouch()
+        holder.view.resetEffects()
         boundHolders.remove(holder)
         super.onViewRecycled(holder)
     }
 
-    inner class ViewHolder(val view: CustomGestureView, val label: AutoScaleTextView) :
+    inner class ViewHolder(val view: AuxBarItemView, val label: AutoScaleTextView) :
         RecyclerView.ViewHolder(view) {
         private var value: String? = null
         private var pressedValue: String? = null
@@ -133,7 +136,10 @@ internal class AuxBarSymbolAdapter(
             }
             view.setOnClickListener {
                 val selected = if (tracking) pressedValue?.takeIf { it == value } else value
-                if (view.isEnabled && selected != null) onCommit(selected)
+                if (view.isEnabled && selected != null) {
+                    view.confirmedTap()
+                    onCommit(selected)
+                }
             }
             view.setOnTouchListener { _, event ->
                 when (event.actionMasked) {
@@ -180,7 +186,10 @@ internal class AuxBarSymbolAdapter(
         }
 
         fun bind(text: String) {
-            if (value != text) cancelTouch()
+            if (value != text) {
+                cancelTouch()
+                view.resetEffects()
+            }
             value = text
             label.text = text
             view.contentDescription = text
