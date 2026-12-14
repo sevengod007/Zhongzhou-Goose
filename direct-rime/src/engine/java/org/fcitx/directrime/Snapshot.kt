@@ -28,6 +28,8 @@ class Snapshot(
     val inputStatistics: Long = -1L,
     /** Changes only when the selectable tab labels or spans change. */
     val tabsRevision: Long = 0L,
+    /** Wanxiang uppercase commands and /rc retain the T9 symbol list. */
+    val wanxiangSymbolMode: Boolean = false,
     /** Frontend-owned stroke prefix; never a spelling tab or part of Rime's raw input. */
     val strokeSequence: String = "",
     val strokeAvailable: Boolean = false,
@@ -43,8 +45,8 @@ class Snapshot(
             previous.preedit, previous.schema, previous.ascii, previous.page, previous.lastPage,
             previous.cursorBytes, previous.candidates, previous.comments, previous.tabs,
             previous.schemaName, previous.highlighted, previous.preview, previous.labels,
-            inputStatistics, previous.tabsRevision, previous.strokeSequence, previous.strokeAvailable,
-            previous.strokeTruncated, previous.strokeEpoch
+            inputStatistics, previous.tabsRevision, previous.wanxiangSymbolMode,
+            previous.strokeSequence, previous.strokeAvailable, previous.strokeTruncated, previous.strokeEpoch
         )
     }
 
@@ -59,6 +61,7 @@ class Snapshot(
     fun isUnchangedRelease(previous: Snapshot?): Boolean = previous != null && !handled &&
         commit.isEmpty() && generation == previous.generation && gate == previous.gate &&
         optionsRevision == previous.optionsRevision && tabsRevision == previous.tabsRevision &&
+        wanxiangSymbolMode == previous.wanxiangSymbolMode &&
         strokeSequence == previous.strokeSequence && strokeAvailable == previous.strokeAvailable &&
         strokeTruncated == previous.strokeTruncated && strokeEpoch == previous.strokeEpoch &&
         preedit == previous.preedit &&

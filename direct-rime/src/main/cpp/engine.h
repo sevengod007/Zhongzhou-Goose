@@ -24,6 +24,7 @@ struct Snapshot {
     int cursor = 0, page = 0, highlighted = -1;
     std::string commit, preedit, schema, schemaName, preview;
     std::vector<std::string> candidates, comments, tabs, labels;
+    bool wanxiangSymbolMode = false;
     std::string strokeSequence;
     bool strokeAvailable = false, strokeTruncated = false;
     int64_t strokeEpoch = 0;

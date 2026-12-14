@@ -333,9 +333,9 @@ abstract class BaseKeyboard(
     var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
         private set
     private var strokeHasPreedit = false
-    private var wanxiangUppercase = false
+    private var wanxiangSymbolMode = false
     private val keepT9Symbols: Boolean
-        get() = wanxiangUppercase && auxBarConfig?.let {
+        get() = wanxiangSymbolMode && auxBarConfig?.let {
             it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
         } == true
     val showsStrokeControls: Boolean
@@ -344,11 +344,11 @@ abstract class BaseKeyboard(
     fun updateStrokeFilter(
         state: org.fcitx.fcitx5.android.core.StrokeFilterState,
         hasPreedit: Boolean,
-        wanxiangUppercase: Boolean = false
+        wanxiangSymbolMode: Boolean = false
     ) {
         if (strokeFilterState == state && strokeHasPreedit == hasPreedit &&
-            this.wanxiangUppercase == wanxiangUppercase) return
-        this.wanxiangUppercase = wanxiangUppercase
+            this.wanxiangSymbolMode == wanxiangSymbolMode) return
+        this.wanxiangSymbolMode = wanxiangSymbolMode
         strokeHasPreedit = hasPreedit
         if (strokeFilterState.context.inputSession != state.context.inputSession) {
             cancelStrokeGesture()

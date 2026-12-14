@@ -549,7 +549,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         syncCandidateFilterSource()
         val current = currentKeyboard
         current?.updateStrokeFilter(lastPanelData.stroke, hasPreedit = !preeditEmpty,
-            wanxiangUppercase = lastPanelData.wanxiangUppercase)
+            wanxiangSymbolMode = lastPanelData.wanxiangSymbolMode)
         current?.updateAuxBarActions(actions)
         // Hidden KeyboardWindow still receives broadcasts; only expanded owns visible controls.
         if (!windowManager.isAttached(this)) return
@@ -871,7 +871,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         if (clearingStrokeContext != data.stroke.context) clearingStrokeContext = null
         val auxActions = parseAuxActions(data)
         if (auxActions == lastAuxActions && previousPanel.stroke == data.stroke &&
-            previousPanel.wanxiangUppercase == data.wanxiangUppercase) return
+            previousPanel.wanxiangSymbolMode == data.wanxiangSymbolMode) return
         lastAuxActions = auxActions
         applyAuxActions(auxActions)
     }

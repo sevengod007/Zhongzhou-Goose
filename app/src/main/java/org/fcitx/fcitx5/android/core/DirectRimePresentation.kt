@@ -13,9 +13,6 @@ internal object DirectRimePresentation {
         else -> FormattedText.Empty
     }
 
-    // Match the first raw character, not Shift state or a translated preedit.
-    fun hasUppercasePrefix(raw: String?): Boolean = raw?.firstOrNull()?.let { it in 'A'..'Z' } == true
-
     fun inputPanel(
         snapshot: Snapshot,
         preeditMode: String,
@@ -24,7 +21,6 @@ internal object DirectRimePresentation {
         statusHint: String,
         startupError: String,
         statusHintId: Long,
-        wanxiangUppercase: Boolean = false,
     ): FcitxEvent.InputPanelEvent.Data {
         val tabs = if (snapshot.tabs.isEmpty()) EMPTY_TABS else {
             val context = CandidateTabActionContext(snapshot.generation, snapshot.tabsRevision)
@@ -52,7 +48,7 @@ internal object DirectRimePresentation {
             tabs,
             statusHintId = if (snapshot.ready) statusHintId else 0,
             stroke = strokeState(snapshot, !directInput && bindingUsable),
-            wanxiangUppercase = wanxiangUppercase,
+            wanxiangSymbolMode = !directInput && bindingUsable && snapshot.ready && snapshot.wanxiangSymbolMode,
         )
     }
 

@@ -300,7 +300,7 @@ class AuxiliaryT9ModeTest {
         }
     }
 
-    @Test fun uppercaseCommandsKeepSymbolsUntilOrdinaryFilteringResumes() {
+    @Test fun wanxiangCommandsKeepSymbolsUntilOrdinaryFilteringResumes() {
         for (side in sides) for (mode in listOf(CandidateFilterMode.PINYIN, CandidateFilterMode.STROKE)) {
             withKeyboard(side, customKeys(1), filterMode = mode) { keyboard ->
                 val rv = recycler(keyboard)
@@ -308,14 +308,14 @@ class AuxiliaryT9ModeTest {
                 keyboard.updateStrokeFilter(state, hasPreedit = true)
                 tabs(keyboard, 4)
                 assertTrue(rv.adapter is AuxBarAdapter)
-                keyboard.updateStrokeFilter(state, hasPreedit = true, wanxiangUppercase = true)
+                keyboard.updateStrokeFilter(state, hasPreedit = true, wanxiangSymbolMode = true)
                 settle()
                 assertSymbolAdapter(keyboard)
                 assertFalse(keyboard.showsStrokeControls)
                 keyboard.updateAuxBarActions((1..6).map { AuxBarAction(it, "tab$it") })
                 settle()
                 assertSymbolAdapter(keyboard)
-                keyboard.updateStrokeFilter(state, hasPreedit = true, wanxiangUppercase = false)
+                keyboard.updateStrokeFilter(state, hasPreedit = true, wanxiangSymbolMode = false)
                 settle()
                 assertTrue(rv.adapter is AuxBarAdapter)
                 assertEquals(if (mode == CandidateFilterMode.STROKE) 5 else 6, rv.adapter!!.itemCount)

@@ -510,10 +510,6 @@ class DirectRimeBackend(context: Context) : InputEngine {
             statusHints.text,
             startupError,
             statusHints.id,
-            wanxiangUppercase = started && !maintenance && !directInput && value.ready && !value.ascii &&
-                (value.preedit.isNotEmpty() || value.tabs.isNotEmpty()) &&
-                DirectRimeCandidateSequence.isWanxiangSchema(value.schema) &&
-                DirectRimePresentation.hasUppercasePrefix(Native.rawInput(value.generation, value.revision)?.text),
         )
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
