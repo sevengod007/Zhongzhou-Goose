@@ -48,6 +48,23 @@ class DirectRimePresentationTest {
         tabsRevision = tabsRevision,
     )
 
+    @Test fun uppercasePrefixKeepsAllCommandsDistinctFromOrdinarySpelling() {
+        for (prefix in 'A'..'Z') {
+            assertTrue(DirectRimePresentation.hasUppercasePrefix(prefix.toString()))
+            assertTrue(DirectRimePresentation.hasUppercasePrefix("${prefix}12-3"))
+        }
+        for (raw in listOf(null, "", "v", "r123", "n20260101", "23V", "niHao", "/V")) {
+            assertFalse(DirectRimePresentation.hasUppercasePrefix(raw))
+        }
+        val value = snapshot()
+        val ordinary = DirectRimePresentation.inputPanel(value, "No", false, true, "", "", 0)
+        val command = DirectRimePresentation.inputPanel(value, "No", false, true, "", "", 0,
+            wanxiangUppercase = true)
+        assertTrue(command.wanxiangUppercase)
+        assertFalse(ordinary == command)
+        assertEquals(ordinary, command.copy(wanxiangUppercase = false))
+    }
+
     @Test fun mapsPreeditModesWithoutHoldingPresentationState() {
         val value = snapshot()
         val composing = DirectRimePresentation.clientPreedit(value, "ComposingText")

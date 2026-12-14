@@ -300,6 +300,29 @@ class AuxiliaryT9ModeTest {
         }
     }
 
+    @Test fun uppercaseCommandsKeepSymbolsUntilOrdinaryFilteringResumes() {
+        for (side in sides) for (mode in listOf(CandidateFilterMode.PINYIN, CandidateFilterMode.STROKE)) {
+            withKeyboard(side, customKeys(1), filterMode = mode) { keyboard ->
+                val rv = recycler(keyboard)
+                val state = StrokeFilterState(available = true, context = StrokeActionContext(72, 3))
+                keyboard.updateStrokeFilter(state, hasPreedit = true)
+                tabs(keyboard, 4)
+                assertTrue(rv.adapter is AuxBarAdapter)
+                keyboard.updateStrokeFilter(state, hasPreedit = true, wanxiangUppercase = true)
+                settle()
+                assertSymbolAdapter(keyboard)
+                assertFalse(keyboard.showsStrokeControls)
+                keyboard.updateAuxBarActions((1..6).map { AuxBarAction(it, "tab$it") })
+                settle()
+                assertSymbolAdapter(keyboard)
+                keyboard.updateStrokeFilter(state, hasPreedit = true, wanxiangUppercase = false)
+                settle()
+                assertTrue(rv.adapter is AuxBarAdapter)
+                assertEquals(if (mode == CandidateFilterMode.STROKE) 5 else 6, rv.adapter!!.itemCount)
+            }
+        }
+    }
+
     @Test fun t9ListDoesNotPaintAFocusRectangleWhenReturningToSymbols() {
         for (side in sides) withKeyboard(side, customKeys(1)) { keyboard ->
             val rv = recycler(keyboard)

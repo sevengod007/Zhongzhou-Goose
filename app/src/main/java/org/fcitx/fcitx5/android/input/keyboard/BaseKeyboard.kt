@@ -333,14 +333,22 @@ abstract class BaseKeyboard(
     var strokeFilterState = org.fcitx.fcitx5.android.core.StrokeFilterState()
         private set
     private var strokeHasPreedit = false
+    private var wanxiangUppercase = false
+    private val keepT9Symbols: Boolean
+        get() = wanxiangUppercase && auxBarConfig?.let {
+            it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
+        } == true
     val showsStrokeControls: Boolean
-        get() = shouldShowStrokeFilter(candidateFilterMode, strokeFilterState, strokeHasPreedit)
+        get() = !keepT9Symbols && shouldShowStrokeFilter(candidateFilterMode, strokeFilterState, strokeHasPreedit)
 
     fun updateStrokeFilter(
         state: org.fcitx.fcitx5.android.core.StrokeFilterState,
-        hasPreedit: Boolean
+        hasPreedit: Boolean,
+        wanxiangUppercase: Boolean = false
     ) {
-        if (strokeFilterState == state && strokeHasPreedit == hasPreedit) return
+        if (strokeFilterState == state && strokeHasPreedit == hasPreedit &&
+            this.wanxiangUppercase == wanxiangUppercase) return
+        this.wanxiangUppercase = wanxiangUppercase
         strokeHasPreedit = hasPreedit
         if (strokeFilterState.context.inputSession != state.context.inputSession) {
             cancelStrokeGesture()
@@ -1192,6 +1200,7 @@ abstract class BaseKeyboard(
         // Stroke mode replaces syllable tabs, not the layout's idle shortcut keys.
         // Never fall back to stale syllables when the real preedit just became empty.
         val filterActions = when {
+            keepT9Symbols -> emptyList()
             showsStrokeControls -> strokeAuxBarActions()
             candidateFilterMode == CandidateFilterMode.STROKE -> emptyList()
             else -> actions
