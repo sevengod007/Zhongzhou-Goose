@@ -225,7 +225,8 @@ class AuxBarT9SettingsUiTest {
             toggle.isChecked = true
             assertRow(page, symbols = true, keys = emptyList())
             select("aux_bar_position", 3)
-            assertRow(page, symbols = true, keys = emptyList(), enabled = false)
+            assertFalse(toggle.isEnabled)
+            assertRow(page, symbols = false, keys = listOf("legacy"))
             assertTrue(toggle.isChecked)
             button(window, android.R.id.button1)
             assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
@@ -401,7 +402,7 @@ class AuxBarT9SettingsUiTest {
         }
     }
 
-    @Test fun filtersAndAllBarPositionsKeepDisabledT9DraftAndRestoreBothLists() = exercise { page, manager ->
+    @Test fun filtersAndAllBarPositionsKeepSideT9DraftAndEditHorizontalKeys() = exercise { page, manager ->
         onMain {
             withT9Keys(manager, "one")
             call(page, "openAuxBarDialog")
@@ -416,8 +417,18 @@ class AuxBarT9SettingsUiTest {
                     select("aux_bar_position", position)
                     val enabled = position == 1 || position == 2
                     assertTrue(toggle.isChecked)
-                    assertRow(page, symbols = true, keys = listOf("one"), enabled = enabled)
-                    if (!enabled) {
+                    assertEquals(enabled, toggle.isEnabled)
+                    val horizontal = position in 3..5
+                    if (horizontal) {
+                        assertRow(page, symbols = false, keys = listOf("legacy"))
+                        val edit = captureKeyLaunch { chip(page, 0).performClick() }
+                        assertEquals(0, edit.getIntExtra(KeyEditorActivity.EXTRA_KEY_INDEX, -1))
+                        val add = captureKeyLaunch { chip(page, 1).performClick() }
+                        assertFalse(add.hasExtra(KeyEditorActivity.EXTRA_KEY_INDEX))
+                    } else {
+                        assertRow(page, symbols = true, keys = listOf("one"), enabled = enabled)
+                    }
+                    if (position == 0) {
                         val windows = WindowInspector.getGlobalWindowViews().toSet()
                         val launches = mutableListOf<Intent>()
                         val monitor = object : Instrumentation.ActivityMonitor() {
@@ -439,12 +450,41 @@ class AuxBarT9SettingsUiTest {
                         assertEquals(windows, WindowInspector.getGlobalWindowViews().toSet())
                     }
                     assertEquals(before, manager.getLayoutAuxBarT9Config("rime"))
-                    toggle.isChecked = false
-                    assertRow(page, symbols = false, keys = listOf("legacy"))
-                    toggle.isChecked = true
-                    assertRow(page, symbols = true, keys = listOf("one"), enabled = enabled)
+                    if (enabled) {
+                        toggle.isChecked = false
+                        assertRow(page, symbols = false, keys = listOf("legacy"))
+                        toggle.isChecked = true
+                        assertRow(page, symbols = true, keys = listOf("one"))
+                    }
                 }
             }
+        }
+    }
+
+    @Test fun savedHorizontalBarReopensWithOrdinaryKeysWithoutLosingT9() = exercise { page, manager ->
+        onMain {
+            withT9Keys(manager, "side")
+            call(page, "openAuxBarDialog")
+        }
+        instrumentation.waitForIdleSync()
+        onMain {
+            select("aux_bar_position", 5)
+            assertRow(page, symbols = false, keys = listOf("legacy"))
+            assertEquals(false, field(page, "auxBarDialogT9"))
+            call(page, "applyAuxBarKeyEditorResult", saveKey("added"), "rime", false)
+            assertRow(page, symbols = false, keys = listOf("legacy", "added"))
+            button(root("aux_bar_t9_switch"), android.R.id.button1)
+            assertEquals(AuxBarPosition.AbovePreedit, manager.getLayoutAuxBarConfig("rime")!!.position)
+        }
+        instrumentation.waitForIdleSync()
+        onMain { call(page, "openAuxBarDialog") }
+        instrumentation.waitForIdleSync()
+        onMain {
+            assertRow(page, symbols = false, keys = listOf("legacy", "added"))
+            select("aux_bar_position", 2)
+            assertRow(page, symbols = true, keys = listOf("side"))
+            select("aux_bar_position", 4)
+            assertRow(page, symbols = false, keys = listOf("legacy", "added"))
         }
     }
 

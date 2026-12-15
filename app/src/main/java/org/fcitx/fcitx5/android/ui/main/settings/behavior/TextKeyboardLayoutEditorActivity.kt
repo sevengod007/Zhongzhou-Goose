@@ -3416,8 +3416,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val currentConfig = dataManager.getLayoutAuxBarConfig(layoutName)
         val currentFilterMode = dataManager.getLayoutCandidateFilterMode(filterOwner)
         auxBarDialogLayoutKey = layoutName
-        auxBarDialogT9 = currentConfig?.pinLastKey == true
-        auxBarDialogKeysEnabled = true
 
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -3525,44 +3523,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 ThemeManager.activeTheme.keyBackgroundColor, layoutName, currentLayoutProfile,
                 auxBarDialogConfigDraft?.invoke())
         }
-        val leftIdx = positions.indexOfFirst { it.second == AuxBarPosition.Left }
-        val rightIdx = positions.indexOfFirst { it.second == AuxBarPosition.Right }
-        fun updateVerticalOnlyControls(pos: Int) {
-            val vertical = pos == leftIdx || pos == rightIdx
-            val pinyin = filterModes.getOrNull(filterModeSpinner.selectedItemPosition)
-                .let { it ?: currentFilterMode } == CandidateFilterMode.PINYIN
-            val showCount = vertical && (pinyin || pinLastKeySwitch.isChecked)
-            listOf(tabCountLabel, tabCountSeek, tabCountValue).forEach {
-                it.visibility = if (showCount) View.VISIBLE else View.GONE
-                it.isEnabled = showCount
-            }
-            // Disable rather than clear T9 when selecting a horizontal bar.
-            pinLastKeySwitch.isEnabled = vertical
-            pinLastKeySwitch.alpha = if (vertical) 1f else 0.5f
-            val keysEnabled = !pinLastKeySwitch.isChecked || vertical
-            val enabledChanged = auxBarDialogKeysEnabled != keysEnabled
-            auxBarDialogKeysEnabled = keysEnabled
-            auxBarDialogKeysRv?.alpha = if (keysEnabled) 1f else 0.5f
-            if (enabledChanged) refreshAuxBarKeysInDialog()
-        }
-        filterModeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                updateVerticalOnlyControls(positionSpinner.selectedItemPosition.takeIf { it >= 0 } ?: initialPosIdx)
-            }
-            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-        }
-        updateVerticalOnlyControls(initialPosIdx)
-        positionSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                val show = pos > 0 && pos != abovePreeditIdx
-                sizeSeek.isEnabled = show
-                sizeSeek.alpha = if (show) 1f else 0.5f
-                sizeValue.alpha = if (show) 1f else 0.5f
-                sizeLabel.alpha = if (show) 1f else 0.5f
-                updateVerticalOnlyControls(pos)
-            }
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
-        }
         positionSpinner.setSelection(initialPosIdx)
 
         container.addView(positionLabel)
@@ -3578,8 +3538,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         container.addView(pinLastKeySwitch)
         // Reuse per-key add/edit/delete, but select a separate backing list in T9 mode.
         val keysTitle = TextView(this).apply {
-            text = getString(if (auxBarDialogT9) R.string.text_keyboard_layout_aux_bar_t9_keys_title
-                else R.string.text_keyboard_layout_aux_bar_keys_title)
             setTypeface(null, android.graphics.Typeface.BOLD)
             setPadding(0, dp(12), 0, dp(2))
         }
@@ -3588,8 +3546,6 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             itemAnimator = null
         }
         val keysEmpty = TextView(this).apply {
-            text = getString(if (auxBarDialogT9) R.string.text_keyboard_layout_aux_bar_t9_keys_empty
-                else R.string.text_keyboard_layout_aux_bar_keys_empty)
             textSize = 13f
             setTextColor(settingsColor(android.R.attr.textColorSecondary))
         }
@@ -3628,14 +3584,53 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             )
         )
-        pinLastKeySwitch.setOnCheckedChangeListener { _, checked ->
-            auxBarDialogT9 = checked
-            keysTitle.setText(if (checked) R.string.text_keyboard_layout_aux_bar_t9_keys_title
+        val leftIdx = positions.indexOfFirst { it.second == AuxBarPosition.Left }
+        val rightIdx = positions.indexOfFirst { it.second == AuxBarPosition.Right }
+        fun updateVerticalOnlyControls(pos: Int, initial: Boolean = false) {
+            val vertical = pos == leftIdx || pos == rightIdx
+            val pinyin = filterModes.getOrNull(filterModeSpinner.selectedItemPosition)
+                .let { it ?: currentFilterMode } == CandidateFilterMode.PINYIN
+            val showCount = vertical && (pinyin || pinLastKeySwitch.isChecked)
+            listOf(tabCountLabel, tabCountSeek, tabCountValue).forEach {
+                it.visibility = if (showCount) View.VISIBLE else View.GONE
+                it.isEnabled = showCount
+            }
+            // Disable rather than clear T9 when selecting a horizontal bar.
+            pinLastKeySwitch.isEnabled = vertical
+            pinLastKeySwitch.alpha = if (vertical) 1f else 0.5f
+            // Keep the side-bar preference, but edit ordinary keys at all horizontal positions.
+            // With no bar selected, retain the previous disabled T9 draft until a position is chosen.
+            val editT9 = pinLastKeySwitch.isChecked && (vertical || pos == 0)
+            val keysEnabled = !editT9 || vertical
+            val changed = auxBarDialogT9 != editT9 || auxBarDialogKeysEnabled != keysEnabled
+            auxBarDialogT9 = editT9
+            auxBarDialogKeysEnabled = keysEnabled
+            keysRv.alpha = if (keysEnabled) 1f else 0.5f
+            keysTitle.setText(if (editT9) R.string.text_keyboard_layout_aux_bar_t9_keys_title
                 else R.string.text_keyboard_layout_aux_bar_keys_title)
-            keysEmpty.setText(if (checked) R.string.text_keyboard_layout_aux_bar_t9_keys_empty
+            keysEmpty.setText(if (editT9) R.string.text_keyboard_layout_aux_bar_t9_keys_empty
                 else R.string.text_keyboard_layout_aux_bar_keys_empty)
+            if (initial || changed) refreshAuxBarKeysInDialog()
+        }
+        filterModeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                updateVerticalOnlyControls(positionSpinner.selectedItemPosition.takeIf { it >= 0 } ?: initialPosIdx)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+        }
+        positionSpinner.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                val show = pos > 0 && pos != abovePreeditIdx
+                sizeSeek.isEnabled = show
+                sizeSeek.alpha = if (show) 1f else 0.5f
+                sizeValue.alpha = if (show) 1f else 0.5f
+                sizeLabel.alpha = if (show) 1f else 0.5f
+                updateVerticalOnlyControls(pos)
+            }
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+        }
+        pinLastKeySwitch.setOnCheckedChangeListener { _, _ ->
             updateVerticalOnlyControls(positionSpinner.selectedItemPosition.takeIf { it >= 0 } ?: initialPosIdx)
-            refreshAuxBarKeysInDialog()
         }
         fun currentDialogConfig(): AuxBarConfig {
             val pos = positions.getOrNull(positionSpinner.selectedItemPosition)?.second
@@ -3655,8 +3650,7 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
             )
         }
         auxBarDialogConfigDraft = ::currentDialogConfig
-        updateVerticalOnlyControls(initialPosIdx)
-        refreshAuxBarKeysInDialog()
+        updateVerticalOnlyControls(initialPosIdx, initial = true)
 
         val scrollView = android.widget.ScrollView(this).apply {
             addView(container, ViewGroup.LayoutParams(matchParent, wrapContent))
