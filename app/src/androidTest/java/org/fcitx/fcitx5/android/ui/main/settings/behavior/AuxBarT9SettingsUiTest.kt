@@ -171,10 +171,10 @@ class AuxBarT9SettingsUiTest {
         val previous = prefs.getValue()
         val file = requireNotNull(UserConfigFiles.textKeyboardLayoutJson(profile))
         val fixture = LayoutDataManager(context).apply {
-            entries["rime"] = mutableListOf(mutableListOf(mutableMapOf("type" to "AlphabetKey", "main" to "a")))
+            entries["rime"] = mutableListOf(mutableListOf(mutableMapOf("type" to "AlphabetKey", "main" to "a", "alt" to "1")))
             if (configured) setLayoutAuxBarConfig("rime", AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true,
                 t9 = AuxBarT9Config(symbols = listOf("…", ":-)"))))
-            setLayoutAuxBarKeys("rime", listOf(mapOf("type" to "AlphabetKey", "main" to "legacy")))
+            if (configured) setLayoutAuxBarKeys("rime", listOf(mapOf("type" to "AlphabetKey", "main" to "legacy")))
         }.exportCurrentJsonCompact()
         file.parentFile!!.mkdirs(); file.writeText(fixture)
         var activity: TextKeyboardLayoutEditorActivity? = null
@@ -262,6 +262,8 @@ class AuxBarT9SettingsUiTest {
 
     @Test fun symbolCancelIsCleanAndConfirmSurvivesParentCommitFromAnUnconfiguredBar() = exercise(false) { page, manager ->
         onMain {
+            assertNull(manager.getLayoutAuxBarConfig("rime"))
+            assertTrue(manager.getLayoutAuxBarKeys("rime").isEmpty())
             call(page, "openAuxBarDialog")
             select("aux_bar_position", 2)
             (tagged("aux_bar_t9_switch") as MaterialSwitch).isChecked = true
@@ -282,6 +284,9 @@ class AuxBarT9SettingsUiTest {
         instrumentation.waitForIdleSync()
         onMain {
             assertNull(manager.getLayoutAuxBarConfig("rime"))
+            assertTrue(manager.getLayoutAuxBarKeys("rime").isEmpty())
+            // Without aux_bar, the file cannot contain keys. Stage an ordinary key before confirming symbols.
+            manager.setLayoutAuxBarKeys("rime", listOf(mapOf("type" to "AlphabetKey", "main" to "legacy")))
             chip(page, 0).performClick()
         }
         instrumentation.waitForIdleSync()
@@ -400,18 +405,24 @@ class AuxBarT9SettingsUiTest {
             assertRow(page, symbols = true, keys = listOf("one", "two", "three"))
             call(page, "applyAuxBarKeyEditorResult", saveKey("edited", 1), "rime", true)
             assertRow(page, symbols = true, keys = listOf("one", "edited", "three"))
+        }
+        // Let the intercepted editor launches deliver their cancellation callbacks first.
+        instrumentation.waitForIdleSync()
+        onMain {
             assertTrue(chip(page, 1).performLongClick())
         }
         instrumentation.waitForIdleSync()
         onMain {
-            val parent = root("aux_bar_t9_switch")
-            val confirmation = WindowInspector.getGlobalWindowViews().first {
-                it !== parent && it.findViewById<View>(android.R.id.button1)?.isShown == true
+            val message = page.getString(R.string.text_keyboard_layout_aux_bar_keys_delete_confirm)
+            val confirmation = WindowInspector.getGlobalWindowViews().single {
+                it.findViewById<TextView>(android.R.id.message)?.text?.toString() == message &&
+                    it.findViewById<View>(android.R.id.button1)?.isShown == true
             }
-            button(confirmation, android.R.id.button1)
+            assertTrue(button(confirmation, android.R.id.button1))
         }
         instrumentation.waitForIdleSync()
         onMain {
+            assertEquals(listOf("edited", "three"), manager.getLayoutAuxBarT9Config("rime").keys.map { it["main"] })
             assertRow(page, symbols = true, keys = listOf("edited", "three"))
             assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
             assertEquals("legacy", manager.getLayoutAuxBarKeys("rime").single()["main"])
