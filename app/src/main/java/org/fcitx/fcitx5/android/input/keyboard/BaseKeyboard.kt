@@ -335,7 +335,9 @@ abstract class BaseKeyboard(
     private var strokeHasPreedit = false
     private var wanxiangSymbolMode = false
     private val keepT9Symbols: Boolean
-        get() = wanxiangSymbolMode && auxBarConfig?.let {
+        get() = wanxiangSymbolMode && hasVerticalT9Bar
+    internal val hasVerticalT9Bar: Boolean
+        get() = auxBarConfig?.let {
             it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
         } == true
     val showsStrokeControls: Boolean

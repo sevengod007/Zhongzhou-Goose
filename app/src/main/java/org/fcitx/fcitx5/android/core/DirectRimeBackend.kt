@@ -484,7 +484,9 @@ class DirectRimeBackend(context: Context) : InputEngine {
         val directInput = forwardsKeysDirectly()
         // Keep the new revision for subsequent selection, but avoid repacking unchanged UI arrays.
         // A handled release can invalidate lazy candidate tails even if the visible page is equal.
-        if (release && value.isUnchangedRelease(previous)) return
+        // The native presentation may be identical for two different command prefixes.
+        val symbolMode = t9SymbolMode(value)
+        if (release && value.isUnchangedRelease(previous) && symbolMode == inputPanelCached.wanxiangSymbolMode) return
         val newSession = publicationState.isNewSession(value.generation)
         val modeChanged = !newSession && previous?.ready == true && value.ready &&
             (previous.schema != value.schema || previous.ascii != value.ascii)
@@ -510,6 +512,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
             statusHints.text,
             startupError,
             statusHints.id,
+            wanxiangSymbolMode = symbolMode,
         )
         val batch = publicationState.buildBatch(
             value, previous, client, panel, entry(value), pagingMode, optionsChanged,
@@ -647,6 +650,30 @@ class DirectRimeBackend(context: Context) : InputEngine {
     override suspend fun selectGlobal(idx: Int) = idx >= 0 && performAction(11, idx)?.ready == true
     override suspend fun selectCandidateIfCurrent(idx: Int, global: Boolean, expected: CandidateActionContext) =
         idx >= 0 && performAction(if (global) 11 else 1, idx, expected)?.ready == true
+    // Confined to the Rime owner. Do not retain the raw input or send it to the UI.
+    private var trackingT9Symbols = false
+
+    private fun t9SymbolMode(value: Snapshot): Boolean {
+        if (!trackingT9Symbols || !started || maintenance || value.generation != inputSession ||
+            !value.ready || value.ascii || bypassesRime() || appliedNoLearning == true ||
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL ||
+            (value.preedit.isEmpty() && value.tabs.isEmpty()) ||
+            !DirectRimeCandidateSequence.isWanxiangSchema(value.schema)) return false
+        return DirectRimePresentation.isSymbolCommand(Native.rawInput(value.generation, value.revision)?.text)
+    }
+
+    override suspend fun setT9SymbolTracking(enabled: Boolean) {
+        onOwner {
+            if (trackingT9Symbols == enabled) return@onOwner
+            trackingT9Symbols = enabled
+            // Re-evaluate an existing composition on layout switches. Never republish commits.
+            val value = snapshot ?: return@onOwner
+            if (value.generation != inputSession || publicationState.isNewSession(value.generation)) return@onOwner
+            val batch = publicationState.updateT9SymbolMode(value.generation, t9SymbolMode(value))
+            if (batch.isNotEmpty()) events.offer(batch)
+        }
+    }
+
     override suspend fun isCalculatorInput(): Boolean = onOwner {
         val value = snapshot ?: return@onOwner false
         if (!started || maintenance || !value.ready || value.generation != inputSession || value.ascii || bypassesRime() ||

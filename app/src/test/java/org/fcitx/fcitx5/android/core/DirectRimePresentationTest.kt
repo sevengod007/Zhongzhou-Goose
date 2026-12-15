@@ -25,7 +25,6 @@ class DirectRimePresentationTest {
         highlighted: Int = 1,
         preview: String = "预览",
         tabsRevision: Long = 30,
-        wanxiangSymbolMode: Boolean = false,
     ) = Snapshot(
         generation,
         11,
@@ -47,20 +46,26 @@ class DirectRimePresentationTest {
         preview,
         labels,
         tabsRevision = tabsRevision,
-        wanxiangSymbolMode = wanxiangSymbolMode,
     )
 
     @Test fun wanxiangSymbolModeSurvivesReuseAndInvalidatesIdenticalDisplay() {
         val value = snapshot()
-        val marked = snapshot(wanxiangSymbolMode = true)
-        assertFalse(marked.isUnchangedRelease(value))
-        val reused = Snapshot.reusePresentation(marked, 12)
-        assertTrue(reused.isUnchangedRelease(marked))
+        val reused = Snapshot.reusePresentation(value, 12)
+        assertTrue(reused.isUnchangedRelease(value))
         val ordinary = DirectRimePresentation.inputPanel(value, "No", false, true, "", "", 0)
-        val command = DirectRimePresentation.inputPanel(reused, "No", false, true, "", "", 0)
+        val command = DirectRimePresentation.inputPanel(reused, "No", false, true, "", "", 0,
+            wanxiangSymbolMode = true)
         assertTrue(command.wanxiangSymbolMode)
         assertFalse(ordinary == command)
         assertEquals(ordinary, command.copy(wanxiangSymbolMode = false))
+    }
+
+    @Test fun symbolCommandsMatchRawPrefixesOnly() {
+        for (letter in 'A'..'Z') assertTrue(DirectRimePresentation.isSymbolCommand("${letter}12"))
+        for (code in listOf("/rc", "/rc2026", "V(2-1)")) assertTrue(DirectRimePresentation.isSymbolCommand(code))
+        for (code in listOf(null, "", "ni", "/r", "/RC", "aV", "1/rc", "１２", "Ａ")) {
+            assertFalse(DirectRimePresentation.isSymbolCommand(code))
+        }
     }
 
     @Test fun mapsPreeditModesWithoutHoldingPresentationState() {

@@ -111,6 +111,13 @@ internal class DirectRimePublicationState(
         statusAreaActionsCached = emptyArray()
     }
 
+    fun updateT9SymbolMode(generation: Long, enabled: Boolean): List<FcitxEvent<*>> {
+        if (isNewSession(generation) || inputPanelCached.wanxiangSymbolMode == enabled) return emptyList()
+        val panel = inputPanelCached.copy(wanxiangSymbolMode = enabled)
+        inputPanelCached = panel
+        return listOf(FcitxEvent.InputPanelEvent(panel).apply { inputSession = generation })
+    }
+
     fun expireStatusHint(generation: Long): List<FcitxEvent<*>> {
         val panel = inputPanelCached.copy(auxUp = FormattedText.Empty, statusHintId = 0)
         if (panel == inputPanelCached) return emptyList()

@@ -545,9 +545,19 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         applyAuxActions(lastAuxActions)
     }
 
+    private var trackingT9Symbols = false
+
+    private fun trackT9Symbols(enabled: Boolean) {
+        if (enabled == trackingT9Symbols) return
+        trackingT9Symbols = enabled
+        // Use the key queue so the first key after a layout change sees the new subscription.
+        service.postFcitxJob { setT9SymbolTracking(enabled) }
+    }
+
     private fun applyAuxActions(actions: List<AuxBarAction>) {
         syncCandidateFilterSource()
         val current = currentKeyboard
+        if (windowManager.isAttached(this)) trackT9Symbols(current?.hasVerticalT9Bar == true)
         current?.updateStrokeFilter(lastPanelData.stroke, hasPreedit = !preeditEmpty,
             wanxiangSymbolMode = lastPanelData.wanxiangSymbolMode)
         current?.updateAuxBarActions(actions)
@@ -892,6 +902,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onAttached() {
+        trackT9Symbols(currentKeyboard?.hasVerticalT9Bar == true)
         preeditEmpty = preeditState.isEmpty
         IconThemeManager.addOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
@@ -920,6 +931,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onDetached() {
+        trackT9Symbols(false)
         IconThemeManager.removeOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
             it.onDetach()

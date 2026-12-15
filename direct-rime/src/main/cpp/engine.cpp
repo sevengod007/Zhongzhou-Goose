@@ -559,7 +559,7 @@ bool utf16(const std::string& input, std::u16string& output) {
 bool Snapshot::canReusePresentation(const Snapshot& previous) const {
     return !handled && commit.empty() && gate == Ready && previous.gate == Ready &&
         generation == previous.generation && optionsRevision == previous.optionsRevision &&
-        tabsRevision == previous.tabsRevision && wanxiangSymbolMode == previous.wanxiangSymbolMode &&
+        tabsRevision == previous.tabsRevision &&
         strokeSequence == previous.strokeSequence && strokeAvailable == previous.strokeAvailable &&
         strokeTruncated == previous.strokeTruncated && strokeEpoch == previous.strokeEpoch &&
         ascii == previous.ascii && page == previous.page && lastPage == previous.lastPage &&
@@ -1127,27 +1127,14 @@ Snapshot Engine::snapshot(int64_t generation, bool handled, int64_t inputStatist
         RIME_API_AVAILABLE(api_, candidate_list_from_index) && RIME_API_AVAILABLE(api_, candidate_list_next) &&
         RIME_API_AVAILABLE(api_, candidate_list_end) && RIME_API_AVAILABLE(api_, select_candidate) &&
         RIME_API_AVAILABLE(api_, get_input) && RIME_API_AVAILABLE(api_, get_caret_pos);
-    // Inspect the current raw prefix, not translated preedit or pre-key statistics.
-    // Share the stroke read when possible; only a flag crosses JNI.
-    const bool checkCommand = !sessionNoLearning_ && !s.ascii && s.schema.rfind("wanxiang", 0) == 0 &&
-        (!s.preedit.empty() || !s.tabs.empty()) && RIME_API_AVAILABLE(api_, get_input);
-    std::string input;
-    size_t caret = 0;
-    bool inputReadable = false;
-    if (strokeCapable || checkCommand) {
+    if (strokeCapable) {
+        std::string input;
+        size_t caret = 0;
+        bool inputReadable = false;
         try {
             const char* raw = api_->get_input(session_);
-            if (raw && checkCommand) {
-                s.wanxiangSymbolMode = (*raw >= 'A' && *raw <= 'Z') || std::strncmp(raw, "/rc", 3) == 0;
-            }
-            if (raw && strokeCapable) {
-                input = raw;
-                caret = api_->get_caret_pos(session_);
-                inputReadable = caret <= input.size();
-            }
+            if (raw) { input = raw; caret = api_->get_caret_pos(session_); inputReadable = caret <= input.size(); }
         } catch (...) { /* Optional filtering must not make ordinary typing fail. */ }
-    }
-    if (strokeCapable) {
         auto root = s;
         root.handled = false;
         root.commit.clear();

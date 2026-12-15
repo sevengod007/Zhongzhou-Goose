@@ -39,7 +39,7 @@ jmethodID rawInputConstructor = nullptr;
 jclass errorClass = nullptr;
 jmethodID errorConstructor = nullptr;
 constexpr auto snapshotSignature =
-    "(JJJZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZIZI[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;JJZLjava/lang/String;ZZJ)V";
+    "(JJJZILjava/lang/String;Ljava/lang/String;Ljava/lang/String;ZIZI[Ljava/lang/String;[Ljava/lang/String;[Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;[Ljava/lang/String;JJLjava/lang/String;ZZJ)V";
 jobjectArray snapshotStrings(JNIEnv* env, const std::vector<std::string>& values,
                             const std::vector<std::string>* previous, jfieldID field,
                             std::u16string& decoded) {
@@ -97,8 +97,7 @@ jobject newSnapshot(JNIEnv* env, const direct_rime::Snapshot& s) {
         schema.get(), static_cast<jboolean>(s.ascii), static_cast<jint>(s.page),
         static_cast<jboolean>(s.lastPage), static_cast<jint>(s.cursor), candidates.get(),
         comments.get(), tabs.get(), schemaName.get(), static_cast<jint>(s.highlighted), preview.get(), labels.get(),
-        static_cast<jlong>(s.inputStatistics), static_cast<jlong>(s.tabsRevision),
-        static_cast<jboolean>(s.wanxiangSymbolMode), strokeSequence.get(),
+        static_cast<jlong>(s.inputStatistics), static_cast<jlong>(s.tabsRevision), strokeSequence.get(),
         static_cast<jboolean>(s.strokeAvailable), static_cast<jboolean>(s.strokeTruncated), static_cast<jlong>(s.strokeEpoch));
 #if INPUT_DIAGNOSTICS
     trace.finish();

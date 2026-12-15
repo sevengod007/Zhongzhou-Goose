@@ -866,33 +866,6 @@ void testReadOnlyRefresh() {
     a.get_input = nullptr; CHECK(!engine.rawInput(1, next.revision));
     engine.stop();
 }
-void testWanxiangSymbolMode() {
-    f = {}; auto a = api();
-    f.schema = "wanxiang_t9";
-    Engine engine(&a); engine.start("shared", "user");
-    auto value = engine.begin(1, "editor");
-    f.preedit = "same display";
-    auto refresh = [&](const std::string& input) {
-        f.rawInput = input;
-        value = engine.action(1, value.revision, 13, 0, "");
-        return value.wanxiangSymbolMode;
-    };
-    for (char ch = 'A'; ch <= 'Z'; ++ch) {
-        CHECK(refresh(std::string(1, ch)));
-        CHECK(refresh(std::string(1, ch) + "12-3"));
-    }
-    CHECK(refresh("/rc"));
-    CHECK(refresh("/rc20261214-20261201"));
-    const auto date = value;
-    CHECK(!refresh("/r"));
-    CHECK(!value.canReusePresentation(date));
-    for (auto raw : {"", "v", "r123", "n20260101", "23V", "niHao", "/V", "/", "/rq", "/RC", "a/rc"}) {
-        CHECK(!refresh(raw));
-    }
-    a.get_input = nullptr;
-    CHECK(!refresh("/rc"));
-    engine.stop();
-}
 void testOptionalInputStatistics() {
     f = {}; auto a = api();
     // The operation consumes its input. Statistics must describe the state BEFORE it.
@@ -1840,7 +1813,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         if (argc != 1) { std::cerr << "usage: engine-test [--statistics|--stroke]\n"; return 2; }
-        testStrokeContract(); testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testWanxiangSymbolMode(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testNoLearningMutationTaintsSessionReuse(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
+        testStrokeContract(); testInputContract(); testEngineLogLevel(); testMaintenanceAndAbi(); testFrontendExtensions(); testCandidateSequenceKeys(); testCandidateSequence(); testCandidateDeleteKeys(); testReadOnlyRefresh(); testOptionalInputStatistics(); testInputStatisticsUnicodeAndPresentationReuse(); testSyncCompletion(); testSyncDirectoryIsReadFromRime(); testPresentationReuse(); testUnicode(); testOptionInvalidation(); testStatusCache(); testCandidateIteratorFailureDoesNotReclosePartialApiState(); testFrontendWritesOnlySaveableOptions(); testAsciiToggleSharesSavedOptionRule(); testSavedOptionsFlushUserYamlAtomically(); testSavedOptionsFlushFailsClosedForUnaddressableKeys(); testSavedOptionsFlushRetriesAfterWriteFailure(); testDirtyPrimeStillFlushesPendingSaveOption(); testDirtyPrimeFlushFailureKeepsBaselineUnknown(); testInternalSwitcherSaveOptionFlushesUserYaml(); testSessionReuseAndEditorIsolation(); testCrossApplicationSessionReuse(); testNoLearningMutationTaintsSessionReuse(); testGeneratedConfigInvalidation(); testUsableDeploymentWarning(); testEvoPrismResolution(); testInputTypeSelection(); testCurrentSchemaPreference(); std::cout << "engine contract: passed\n";
 
     }
     catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

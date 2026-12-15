@@ -50,6 +50,9 @@ interface FcitxAPI {
 
     val inputPanelCached: FcitxEvent.InputPanelEvent.Data
 
+    /** Only the visible vertical T9 bar needs command-prefix information. */
+    suspend fun setT9SymbolTracking(enabled: Boolean) {}
+
     /** Evaluated in the input FIFO, after any outstanding digit keys. */
     suspend fun isCalculatorInput(): Boolean = false
 
