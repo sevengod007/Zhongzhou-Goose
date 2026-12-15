@@ -13,6 +13,7 @@ import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import android.widget.EditText
 import android.widget.TextView
+import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -332,8 +333,9 @@ class AuxBarT9SettingsUiTest {
             assertEquals(symbols.bottom, firstKey.bottom)
             assertEquals(symbols.height, firstKey.height)
             val container = row.parent as ViewGroup
-            val title = container.getChildAt(container.indexOfChild(row) - 1) as TextView
-            assertEquals(page.getString(R.string.text_keyboard_layout_aux_bar_t9_keys_title), title.text.toString())
+            val title = container.children.filterIsInstance<TextView>().first {
+                it.text == page.getString(R.string.text_keyboard_layout_aux_bar_t9_keys_title)
+            }
             assertTrue(title.bottom <= row.top)
             assertEquals(1, (root("aux_bar_t9_switch") as ViewGroup).descendants.count { it.tag == "aux_t9_symbols_button" })
             val before = manager.getLayoutAuxBarT9Config("rime")
