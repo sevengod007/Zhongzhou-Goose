@@ -78,10 +78,10 @@ class AuxBarT9SettingsUiTest {
     }
 
     private fun assertChipGeometry(page: TextKeyboardLayoutEditorActivity, item: TextView) {
+        // setSingleLine(true) makes TextView track minimum lines, not a pixel minimum.
         assertEquals(page.dp(48), item.layoutParams.height)
-        assertEquals(page.dp(48), item.minHeight)
         assertEquals(page.dp(48), item.measuredHeight)
-        assertEquals(item.measuredHeight, item.height)
+        assertEquals(page.dp(48), item.height)
         assertEquals(1, item.maxLines)
         assertEquals(TextUtils.TruncateAt.END, item.ellipsize)
         assertEquals(1, requireNotNull(item.layout).lineCount)
