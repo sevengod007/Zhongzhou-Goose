@@ -4,6 +4,7 @@
  */
 package org.fcitx.fcitx5.android.input.keyboard
 
+import org.fcitx.fcitx5.android.input.EditorSessionTracker
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
@@ -29,6 +30,7 @@ internal class AuxBarSymbolAdapter(
     private val hMargin: Int,
     private val keyTextSize: Float,
     private val onHit: (View) -> Unit = {},
+    private val editorSession: EditorSessionTracker? = null,
     private val onCommit: (String) -> Unit
 ) : RecyclerView.Adapter<AuxBarSymbolAdapter.ViewHolder>() {
     private var symbols: List<String> = emptyList()
@@ -124,6 +126,7 @@ internal class AuxBarSymbolAdapter(
         RecyclerView.ViewHolder(view) {
         private var value: String? = null
         private var pressedValue: String? = null
+        private var pressedEditor: EditorSessionTracker.Token? = null
         private var tracking = false
         private var downX = 0f
         private var downY = 0f
@@ -132,6 +135,7 @@ internal class AuxBarSymbolAdapter(
         init {
             view.onCancelGesturesListener = {
                 tracking = false
+                pressedEditor = null
                 pressedValue = null
             }
             view.setOnClickListener {
@@ -145,7 +149,11 @@ internal class AuxBarSymbolAdapter(
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         cancelTouch()
-                        if (!view.isEnabled || event.pointerCount != 1) return@setOnTouchListener true
+                        if (!view.isEnabled || event.pointerCount != 1 || !inside(event)) return@setOnTouchListener true
+                        // Bind the tap at DOWN, before the commit queue captures its own token.
+                        if (editorSession != null) {
+                            pressedEditor = editorSession.capture() ?: return@setOnTouchListener true
+                        }
                         tracking = true
                         pressedValue = value
                         downX = event.x
@@ -160,7 +168,8 @@ internal class AuxBarSymbolAdapter(
                         if (tracking) view.onTouchEvent(event)
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (tracking && pressedValue == value && event.pointerCount == 1 && inside(event) &&
+                        if (tracking && pressedEditor?.isCurrent() != false &&
+                            pressedValue == value && event.pointerCount == 1 && inside(event) &&
                             abs(event.x - downX) < slop && abs(event.y - downY) < slop &&
                             event.flags and MotionEvent.FLAG_CANCELED == 0) {
                             view.onTouchEvent(event)
@@ -177,11 +186,13 @@ internal class AuxBarSymbolAdapter(
         }
 
         private fun inside(event: MotionEvent): Boolean =
-            event.x >= 0 && event.y >= 0 && event.x < view.width && event.y < view.height
+            event.x >= 0 && event.y >= 0 && event.x < view.width && event.y < view.height &&
+                (view.parent as? AuxBarRecyclerView)?.containsContent(view.x + event.x, view.y + event.y) != false
 
         fun cancelTouch() {
             tracking = false
             pressedValue = null
+            pressedEditor = null
             view.cancelGestures()
         }
 

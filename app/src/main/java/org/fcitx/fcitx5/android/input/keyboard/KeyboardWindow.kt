@@ -44,7 +44,6 @@ import org.fcitx.fcitx5.android.utils.LogTag
 import org.fcitx.fcitx5.android.utils.Logx
 import org.mechdancer.dependency.manager.must
 import splitties.views.dsl.core.add
-import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.lParams
 import splitties.views.dsl.core.matchParent
 
@@ -343,7 +342,28 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         val currentIme = fcitx.runImmediately { inputMethodEntryCached }
         inputLifecycleTracker.resetInputMethod(currentIme)
         syncCurrentInputMethod(currentIme)
-        keyboardView = context.frameLayout(R.id.keyboard_view)
+        // A physical keyboard can hide the input view without detaching the logical window.
+        keyboardView = object : FrameLayout(context) {
+            override fun onVisibilityChanged(changedView: View, visibility: Int) {
+                super.onVisibilityChanged(changedView, visibility)
+                refreshT9Tracking()
+            }
+
+            override fun onWindowVisibilityChanged(visibility: Int) {
+                super.onWindowVisibilityChanged(visibility)
+                refreshT9Tracking()
+            }
+
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                refreshT9Tracking()
+            }
+
+            override fun onDetachedFromWindow() {
+                trackT9Symbols(false)
+                super.onDetachedFromWindow()
+            }
+        }.apply { id = R.id.keyboard_view }
         attachLayout(TextKeyboard.Name)
         preloadFontsForKeyboard()
         Logx.i(LogTag.ColdStart, "KeyboardWindow.onCreateView duration=${SystemClock.elapsedRealtime() - startedAt}ms")
@@ -545,7 +565,13 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
         applyAuxActions(lastAuxActions)
     }
 
+    private var keyboardAttached = false
     private var trackingT9Symbols = false
+
+    private fun refreshT9Tracking() {
+        trackT9Symbols(keyboardAttached && currentKeyboard?.hasVerticalT9Bar == true &&
+            keyboardView.isShown && keyboardView.windowVisibility == View.VISIBLE)
+    }
 
     private fun trackT9Symbols(enabled: Boolean) {
         if (enabled == trackingT9Symbols) return
@@ -557,7 +583,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     private fun applyAuxActions(actions: List<AuxBarAction>) {
         syncCandidateFilterSource()
         val current = currentKeyboard
-        if (windowManager.isAttached(this)) trackT9Symbols(current?.hasVerticalT9Bar == true)
+        refreshT9Tracking()
         current?.updateStrokeFilter(lastPanelData.stroke, hasPreedit = !preeditEmpty,
             wanxiangSymbolMode = lastPanelData.wanxiangSymbolMode)
         current?.updateAuxBarActions(actions)
@@ -902,7 +928,8 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onAttached() {
-        trackT9Symbols(currentKeyboard?.hasVerticalT9Bar == true)
+        keyboardAttached = true
+        refreshT9Tracking()
         preeditEmpty = preeditState.isEmpty
         IconThemeManager.addOnChangedListener(iconThemeListener)
         currentKeyboard?.let {
@@ -931,6 +958,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(KeyboardWin
     }
 
     override fun onDetached() {
+        keyboardAttached = false
         trackT9Symbols(false)
         IconThemeManager.removeOnChangedListener(iconThemeListener)
         currentKeyboard?.let {

@@ -36,7 +36,7 @@ import org.junit.Test
 import splitties.dimensions.dp
 import java.util.UUID
 
-/** Opt-in device regression tests: local source only; no install is required to add them. */
+/** Device regression tests for the auxiliary bar editor. */
 @SdkSuppress(minSdkVersion = 29)
 class AuxBarT9SettingsUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -198,6 +198,31 @@ class AuxBarT9SettingsUiTest {
         } finally {
             onMain { activity?.finish(); prefs.setValue(previous) }
             file.delete()
+        }
+    }
+
+    @Test fun splitOnlyOwnerAcceptsSymbolAndColorResult() = exercise { page, manager ->
+        onMain {
+            val owner = "rime:schema"
+            val split = "$owner:__variant__:split"
+            manager.entries[split] = manager.entries.getValue("rime")
+            assertFalse(manager.entries.containsKey(owner))
+            manager.setLayoutAuxBarConfig(owner, AuxBarConfig(AuxBarPosition.Left, 15f, pinLastKey = true))
+            val result = android.os.Bundle().apply {
+                putString(AuxBarT9SymbolsDialog.PROFILE, field(page, "currentLayoutProfile") as String)
+                putString(AuxBarT9SymbolsDialog.ENTRY, owner)
+                putStringArrayList(AuxBarT9SymbolsDialog.SYMBOLS, arrayListOf("+"))
+                putInt(AuxBarT9SymbolsDialog.TEXT_COLOR, 0)
+            }
+            page.javaClass.getDeclaredField("pendingAuxBarSymbolsResult").apply {
+                isAccessible = true
+                set(page, result)
+            }
+            call(page, "applyPendingAuxBarSymbolsResult")
+            val saved = manager.getLayoutAuxBarT9Config(split)
+            assertEquals(listOf("+"), saved.symbols)
+            assertEquals(0, saved.textColor)
+            assertEquals(listOf("…", ":-)"), manager.getLayoutAuxBarT9Config("rime").symbols)
         }
     }
 

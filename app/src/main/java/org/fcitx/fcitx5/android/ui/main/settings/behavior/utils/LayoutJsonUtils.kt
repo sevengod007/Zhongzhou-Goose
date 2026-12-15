@@ -1660,11 +1660,12 @@ object LayoutJsonUtils {
             // Only the independent map represents field presence: an effective inherited
             // value on AuxBarConfig must not become an accidental child override.
             val filterMode = layoutCandidateFilterModes[overrideKey]
-            if (portrait == null && landscape == null && auxBarConfig == null && filterMode == null) return null
+            if (portrait == null && landscape == null && overrideKey !in layoutAuxBarConfigs && filterMode == null) return null
             val meta = mutableMapOf<String, JsonElement>()
             filterMode?.let { meta[CANDIDATE_FILTER_MODE_KEY] = JsonPrimitive(it.value) }
             portrait?.let { meta["keyboard_height_percent"] = JsonPrimitive(it) }
             landscape?.let { meta["keyboard_height_percent_landscape"] = JsonPrimitive(it) }
+            if (overrideKey in layoutAuxBarConfigs && auxBarConfig == null) meta["aux_bar"] = JsonNull
             auxBarConfig?.let { config ->
                 val posStr = when (config.position) {
                     AuxBarPosition.Top -> "top"
@@ -1760,7 +1761,7 @@ object LayoutJsonUtils {
 
         // A mode-only child deliberately has no rows: runtime keeps its normal row fallback.
         // Keep these owners rather than fabricating an empty (invalid) keyboard arrangement.
-        layoutCandidateFilterModes.keys.forEach { key ->
+        (layoutCandidateFilterModes.keys + layoutAuxBarConfigs.keys).forEach { key ->
             val identity = parseEntryKey(key) ?: return@forEach
             if (identity.isSplit) return@forEach
             val bucket = buckets.getOrPut(identity.layoutName) { Bucket() }

@@ -930,7 +930,9 @@ class TextKeyboardLayoutEditorActivity : SettingsUiActivity() {
         val result = pendingAuxBarSymbolsResult ?: return
         pendingAuxBarSymbolsResult = null
         val entry = result.getString(AuxBarT9SymbolsDialog.ENTRY) ?: return
-        if (result.getString(AuxBarT9SymbolsDialog.PROFILE) != currentLayoutProfile || entry !in entries) {
+        // The dialog returns the shared owner, which may have only a split row entry.
+        if (result.getString(AuxBarT9SymbolsDialog.PROFILE) != currentLayoutProfile ||
+            entries.keys.none { LayoutJsonUtils.auxBarOwnerKey(it) == entry }) {
             showToast(getString(R.string.text_keyboard_layout_save_failed))
             return
         }

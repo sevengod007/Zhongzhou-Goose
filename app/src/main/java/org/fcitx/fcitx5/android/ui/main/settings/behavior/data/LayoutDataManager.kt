@@ -384,7 +384,7 @@ class LayoutDataManager(private val context: Context) {
             fun recordMeta(element: JsonObject) {
                 parseLayoutHeightPercent(element)?.let { heightOverrides[key] = it }
                 parseLayoutHeightPercentLandscape(element)?.let { heightOverridesLandscape[key] = it }
-                parseLayoutAuxBar(element)?.let { auxBarConfigs[key] = it }
+                readLayoutAuxBar(element, key, auxBarConfigs)
                 parseLayoutAuxBarKeys(element)?.let { auxBarKeys[key] = it }
                 // A variant owns rows, never a separate candidate-filter setting.
                 if (!identity.isSplit) {
@@ -464,7 +464,7 @@ class LayoutDataManager(private val context: Context) {
                         is JsonObject -> {
                             parseLayoutHeightPercent(layoutValue)?.let { parsedLayoutHeightOverrides[layoutName] = it }
                             parseLayoutHeightPercentLandscape(layoutValue)?.let { parsedLayoutHeightOverridesLandscape[layoutName] = it }
-                            parseLayoutAuxBar(layoutValue)?.let { parsedAuxBarConfigs[layoutName] = it }
+                            readLayoutAuxBar(layoutValue, layoutName, parsedAuxBarConfigs)
                             parseLayoutCandidateFilterMode(layoutValue)?.let { parsedCandidateFilterModes[layoutName] = it }
                             parseLayoutAuxBarKeys(layoutValue)?.let { parsedAuxBarKeys[layoutName] = it }
                             parseSubLayouts(
@@ -1331,6 +1331,15 @@ class LayoutDataManager(private val context: Context) {
         return raw?.takeIf { it in 10..90 }
     }
 
+    // Missing inherits, explicit JSON null disables. Malformed objects are not overrides.
+    private fun readLayoutAuxBar(
+        layout: JsonObject, owner: String, configs: MutableMap<String, AuxBarConfig?>
+    ) {
+        val meta = layout[LAYOUT_META_KEY] as? JsonObject ?: return
+        if (meta[LAYOUT_META_AUX_BAR_KEY] is JsonNull) configs[owner] = null
+        else parseLayoutAuxBar(layout)?.let { configs[owner] = it }
+    }
+
     private fun parseLayoutAuxBar(layoutObject: JsonObject): AuxBarConfig? {
         val meta = layoutObject[LAYOUT_META_KEY] as? JsonObject ?: return null
         val auxBarConfig = meta[LAYOUT_META_AUX_BAR_KEY] as? JsonObject ?: return null
@@ -1389,7 +1398,11 @@ class LayoutDataManager(private val context: Context) {
     fun setLayoutAuxBarConfig(layoutName: String, config: AuxBarConfig?) {
         val ownerKey = LayoutJsonUtils.auxBarOwnerKey(layoutName)
         if (config == null) {
-            layoutAuxBarConfigs.remove(ownerKey)
+            if (ownerKey == LayoutJsonUtils.baseLayoutNameFromEntryKey(ownerKey)) {
+                layoutAuxBarConfigs.remove(ownerKey)
+            } else {
+                layoutAuxBarConfigs[ownerKey] = null
+            }
         } else {
             if (config.filterMode != getLayoutCandidateFilterMode(ownerKey)) {
                 setLayoutCandidateFilterMode(ownerKey, config.filterMode)
@@ -1471,11 +1484,10 @@ class LayoutDataManager(private val context: Context) {
         val validLayoutKeys = entries.keys.toSet()
         layoutHeightPercentOverrides.keys.retainAll(validLayoutKeys)
         layoutHeightPercentOverridesLandscape.keys.retainAll(validLayoutKeys)
-        val validAuxOwners = validLayoutKeys.map(LayoutJsonUtils::auxBarOwnerKey).toSet()
         // Mode owners may inherit rows from another top-level layout (or the preset).
         // Row absence cannot imply deletion: explicit delete operations clear owner metadata.
-        layoutAuxBarConfigs.keys.retainAll(validAuxOwners + layoutCandidateFilterModes.keys)
-        layoutAuxBarKeys.keys.retainAll(validAuxOwners + layoutCandidateFilterModes.keys)
+        layoutAuxBarKeys.keys.retainAll(layoutAuxBarConfigs.keys + layoutCandidateFilterModes.keys +
+            validLayoutKeys.map(LayoutJsonUtils::auxBarOwnerKey))
     }
 
     private fun normalizeRowHeightPercents(rows: MutableList<MutableList<MutableMap<String, Any?>>>) {

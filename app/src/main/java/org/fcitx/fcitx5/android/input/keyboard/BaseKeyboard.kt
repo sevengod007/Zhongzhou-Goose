@@ -140,7 +140,7 @@ abstract class BaseKeyboard(
 
     private fun strokeInput(): StrokeGestureInput = strokeGestureInput ?: StrokeGestureInput(
         this, theme, { strokeFilterState }, { candidateFilterSource },
-        { supportsStrokeGesture && keyActionListener != null &&
+        { supportsStrokeGesture && !keepT9Symbols && keyActionListener != null &&
             prefs.keyboard.strokeGestureEnabled.getValue() &&
             getService()?.stickyModifiers?.hasActiveModifiers != true },
         { x, y -> findTargetChild(x, y) as? KeyView },
@@ -335,7 +335,8 @@ abstract class BaseKeyboard(
     private var strokeHasPreedit = false
     private var wanxiangSymbolMode = false
     private val keepT9Symbols: Boolean
-        get() = wanxiangSymbolMode && hasVerticalT9Bar
+        // Existing strokes own operator keys in Rime. Let the user clear them first.
+        get() = wanxiangSymbolMode && hasVerticalT9Bar && strokeFilterState.sequence.isEmpty()
     internal val hasVerticalT9Bar: Boolean
         get() = auxBarConfig?.let {
             it.pinLastKey && (it.position == AuxBarPosition.Left || it.position == AuxBarPosition.Right)
@@ -352,7 +353,8 @@ abstract class BaseKeyboard(
             this.wanxiangSymbolMode == wanxiangSymbolMode) return
         this.wanxiangSymbolMode = wanxiangSymbolMode
         strokeHasPreedit = hasPreedit
-        if (strokeFilterState.context.inputSession != state.context.inputSession) {
+        if (strokeFilterState.context.inputSession != state.context.inputSession ||
+            (wanxiangSymbolMode && hasVerticalT9Bar && state.sequence.isEmpty())) {
             cancelStrokeGesture()
         } else if (strokeFilterState.context != state.context || !state.available) {
             // A long-press action may change the composition while the key still owns UP.
@@ -993,7 +995,7 @@ abstract class BaseKeyboard(
             }
             scrollableRv.adapter = scrollableAdapter
             val symbolAdapter = AuxBarSymbolAdapter(theme, vMargin, hMargin, keyTextSize,
-                onHit = ::onAuxBarHit) { symbol ->
+                onHit = ::onAuxBarHit, editorSession = getService()?.editorSession) { symbol ->
                 val action = KeyAction.CommitAction(symbol, t9CalculatorKey(symbol))
                 keyActionListener?.onKeyAction(action, KeyActionListener.Source.Keyboard)
             }

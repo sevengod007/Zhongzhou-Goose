@@ -9,6 +9,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
+import org.fcitx.fcitx5.android.input.EditorSessionTracker
 import android.view.MotionEvent
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
@@ -100,8 +101,12 @@ class AuxBarStrokeReuseTest {
             prefs.keyJellyEnabled.setValue(false)
             val hits = mutableListOf<View>()
             val commits = mutableListOf<String>()
+            val session = EditorSessionTracker()
+            val first = EditorSessionTracker.Editor("example", 1, 1, 0)
+            val second = first.copy(fieldId = 2)
+            session.start(first, restarting = false)
             val adapter = AuxBarSymbolAdapter(ThemePreset.PixelLight, 3, 4, 23f,
-                onHit = { hits += it }) { commits += it }
+                onHit = { hits += it }, editorSession = session) { commits += it }
             adapter.updateSymbols(listOf("+"))
             val holder = adapter.createViewHolder(RecyclerView(context), 0)
             val view = holder.view
@@ -121,9 +126,19 @@ class AuxBarStrokeReuseTest {
             touch(MotionEvent.ACTION_UP)
             touch(MotionEvent.ACTION_DOWN)
             touch(MotionEvent.ACTION_CANCEL)
+            touch(MotionEvent.ACTION_DOWN)
+            session.start(second, restarting = false)
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            session.end()
+            touch(MotionEvent.ACTION_UP)
+            touch(MotionEvent.ACTION_DOWN)
+            session.start(second, restarting = false)
+            touch(MotionEvent.ACTION_UP)
             assertTrue(hits.isEmpty())
             assertTrue(commits.isEmpty())
             touch(MotionEvent.ACTION_DOWN)
+            session.start(second, restarting = true)
             touch(MotionEvent.ACTION_UP)
             assertEquals(listOf(view), hits)
             assertEquals(listOf("+"), commits)
@@ -134,6 +149,34 @@ class AuxBarStrokeReuseTest {
     }
 
     // bind rebuilds these wrappers. Compare the factory's style, not allocation identity.
+    @Test fun clippedSymbolCannotCommitButVisibleContentCan() {
+        val rv = AuxBarRecyclerView(context)
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(context)
+        rv.layout(0, 0, 120, 180)
+        rv.setT9ContentClip(4, 8, 12f)
+        val commits = mutableListOf<String>()
+        val adapter = AuxBarSymbolAdapter(ThemePreset.PixelLight, 3, 4, 23f) { commits += it }
+        adapter.updateSymbols(listOf("+"))
+        val holder = adapter.createViewHolder(rv, 0)
+        adapter.onBindViewHolder(holder, 0)
+        val view = holder.view
+        rv.addView(view)
+        fun tap(x: Float, y: Float) {
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(0, 20, action, x, y, 0)
+                try { view.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+        }
+        view.layout(0, -86, 120, 4)
+        tap(60f, 88f) // y=2 in the list: the whole row is clipped.
+        view.layout(0, 0, 120, 90)
+        tap(5f, 9f) // rounded corner
+        tap(2f, 40f)
+        assertTrue(commits.isEmpty())
+        tap(60f, 40f)
+        assertEquals(listOf("+"), commits)
+    }
+
     private fun assertDrawableStyleEquals(expected: Drawable?, actual: Drawable?) {
         assertEquals("drawable nullability", expected == null, actual == null)
         if (expected == null || actual == null) return

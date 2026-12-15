@@ -54,6 +54,17 @@ internal class AuxBarRecyclerView(context: Context) : RecyclerView(context) {
         }
     }
 
+    // Keep edge drags available to RecyclerView; only reject the child tap.
+    internal fun containsContent(x: Float, y: Float): Boolean {
+        if (!contentClipEnabled) return true
+        if (!contentBounds.contains(x, y)) return false
+        val radius = contentRadius.coerceAtLeast(0f)
+            .coerceAtMost(minOf(contentBounds.width(), contentBounds.height()) / 2f)
+        val dx = (radius - minOf(x - contentBounds.left, contentBounds.right - x)).coerceAtLeast(0f)
+        val dy = (radius - minOf(y - contentBounds.top, contentBounds.bottom - y)).coerceAtLeast(0f)
+        return dx * dx + dy * dy <= radius * radius
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
         if (!contentClipEnabled) {
             super.dispatchDraw(canvas)

@@ -227,11 +227,16 @@ class InputStatisticsBackendTest {
     }
 
     @Test fun t9NeverReadsSensitiveOrDirectInput() = runBlocking {
+        native.raw = "V1"
         backend.setT9SymbolTracking(true)
         for (flag in listOf(CapabilityFlag.Password, CapabilityFlag.Sensitive, CapabilityFlag.Disable)) {
             ReflectionHelpers.setField(backend, "flags", CapabilityFlags(flag).flags.toLong())
             backend.sendKey('a', 0u, 0, false, 0)
+            assertFalse(backend.isCalculatorInput())
         }
+        ReflectionHelpers.setField(backend, "flags", 0L)
+        ReflectionHelpers.setField(backend, "appliedNoLearning", true)
+        assertFalse(backend.isCalculatorInput())
         assertEquals(0, native.rawReads)
     }
 

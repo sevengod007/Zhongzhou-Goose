@@ -53,6 +53,33 @@ class SharedLayoutImportTest {
         assertEquals(50, saved.layoutHeightPercentOverridesLandscape[owner])
     }
 
+    @Test fun qrKeepsDisabledAndInheritingChildrenDistinct() {
+        val rows = """[[{"type":"AlphabetKey","main":"Q","alt":"1"}]]"""
+        val json = """{"rime":{
+            "__meta__":{"aux_bar":{"position":"left","size_percent":15,"pin_last_key":true,
+                "keys":[{"type":"BackSpaceKey"}]}},
+            "default":$rows,"inherit":$rows,
+            "off":{"__meta__":{"aux_bar":null},"default":$rows},
+            "offWithoutRows":{"__meta__":{"aux_bar":null}}
+        }}"""
+        val bundle = LayoutQrTransferCodec.encodeJsonToChunks(json, LayoutQrTransferCodec.TRANSFER_TYPE_LAYOUT)
+        val received = manager()
+        assertTrue(received.loadSharedLayout(LayoutQrTransferCodec.decodeChunksToJson(bundle.chunks.map { it.encode() })))
+        val file = temporaryFolder.root.resolve("disabled.json")
+        assertTrue(received.saveToFile(file))
+        val saved = manager()
+        assertTrue(saved.loadSharedLayout(file.readText()))
+        for (layout in listOf(received, saved)) {
+            assertTrue(layout.getLayoutAuxBarConfig("rime")!!.pinLastKey)
+            assertEquals(1, layout.getLayoutAuxBarKeys("rime").size)
+            assertFalse("rime:inherit" in layout.layoutAuxBarConfigs)
+            for (owner in listOf("rime:off", "rime:offWithoutRows")) {
+                assertTrue(owner in layout.layoutAuxBarConfigs)
+                assertNull(layout.layoutAuxBarConfigs[owner])
+            }
+        }
+    }
+
     @Test fun metadataOnlyOwnerSurvivesButEmptyPayloadIsRejected() {
         val source = manager()
         source.setLayoutCandidateFilterMode("default", CandidateFilterMode.STROKE)

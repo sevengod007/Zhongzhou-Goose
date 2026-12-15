@@ -653,12 +653,16 @@ class DirectRimeBackend(context: Context) : InputEngine {
     // Confined to the Rime owner. Do not retain the raw input or send it to the UI.
     private var trackingT9Symbols = false
 
+    // The panel and a symbol tap are independent consumers of the same private input.
+    private fun canReadT9Input(value: Snapshot): Boolean =
+        started && !maintenance && value.generation == inputSession && value.ready &&
+            !value.ascii && !bypassesRime() && appliedNoLearning != true &&
+            flags.flags and CapabilityFlag.PasswordOrSensitive.flag == 0UL &&
+            DirectRimeCandidateSequence.isWanxiangSchema(value.schema)
+
     private fun t9SymbolMode(value: Snapshot): Boolean {
-        if (!trackingT9Symbols || !started || maintenance || value.generation != inputSession ||
-            !value.ready || value.ascii || bypassesRime() || appliedNoLearning == true ||
-            flags.flags and CapabilityFlag.PasswordOrSensitive.flag != 0UL ||
-            (value.preedit.isEmpty() && value.tabs.isEmpty()) ||
-            !DirectRimeCandidateSequence.isWanxiangSchema(value.schema)) return false
+        if (!trackingT9Symbols || (value.preedit.isEmpty() && value.tabs.isEmpty()) ||
+            !canReadT9Input(value)) return false
         return DirectRimePresentation.isSymbolCommand(Native.rawInput(value.generation, value.revision)?.text)
     }
 
@@ -676,8 +680,7 @@ class DirectRimeBackend(context: Context) : InputEngine {
 
     override suspend fun isCalculatorInput(): Boolean = onOwner {
         val value = snapshot ?: return@onOwner false
-        if (!started || maintenance || !value.ready || value.generation != inputSession || value.ascii || bypassesRime() ||
-            !DirectRimeCandidateSequence.isWanxiangSchema(value.schema)) return@onOwner false
+        if (!canReadT9Input(value)) return@onOwner false
         // Wanxiang matches ^V.*$ on raw input; its displayed preedit may be reformatted.
         Native.rawInput(value.generation, value.revision)?.text?.startsWith('V') == true
     }
