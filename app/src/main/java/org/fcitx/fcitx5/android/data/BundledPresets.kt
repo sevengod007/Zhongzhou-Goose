@@ -65,10 +65,14 @@ object BundledPresets {
         "TextKeyboardLayout.Sandy-数字行26+万象九键.json",
         "TextKeyboardLayout.Z-新万象9键+26键.json",
         "TextKeyboardLayout.水彩.json",
-        "TextKeyboardLayout.普蓝.json"
+        "TextKeyboardLayout.普蓝.json",
+        // 仍可用的测试版个人布局变体；与新版主题／布局并存，不取代现有预设。
+        "TextKeyboardLayout.九键布局.json",
+        "TextKeyboardLayout.行之-26键.json",
+        "TextKeyboardLayout.行之-万象九键v2.json"
     )
 
-    /** 曾安装过的布局只用于识别存量安装，不会再随新安装资源复制。 */
+    /** 上一代曾安装的预设，用于识别存量安装；现已兼容补回并随新安装提供。 */
     private val previouslyBundledLayoutAssets = listOf(
         "TextKeyboardLayout.九键布局.json",
         "TextKeyboardLayout.行之-26键.json",
@@ -93,6 +97,11 @@ object BundledPresets {
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf(75300),
         "bundled/keyboard_layouts/TextKeyboardLayout.大同-9+18+26keys.json" to setOf(13777),
         "bundled/keyboard_layouts/TextKeyboardLayout.Sandy-数字行26+万象九键.json" to setOf(36265),
+        // 兼容补回：44aa068d Git 原件（LF）及其 CRLF 版本；只更新摘要也匹配的原件。
+        "bundled/keyboard_layouts/TextKeyboardLayout.九键布局.json" to setOf(15475, 15688),
+        "bundled/keyboard_layouts/TextKeyboardLayout.行之-26键.json" to setOf(69493, 69937),
+        "bundled/keyboard_layouts/TextKeyboardLayout.行之-万象九键v2.json" to setOf(34878, 35231),
+        "bundled/icon_themes/无题.json" to setOf(14531, 14542),
         "bundled/icon_themes/谷歌.json" to setOf(68073),
         // 成套主题：保留既有登记、HEAD 资源及本轮已安装旧包的字节数。
         "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112),
@@ -112,6 +121,23 @@ object BundledPresets {
      */
     // Match only bytes verified against Git blobs or a previously built APK.
     private val originalAssetDigests = mapOf(
+        // 44aa068d blobs and their CRLF forms (the layout gzip fixtures contain CRLF).
+        "bundled/keyboard_layouts/TextKeyboardLayout.九键布局.json" to setOf(
+            "c2374f2ee2c9c356ec74f7cbf0d29cb77038ee08ccdd26db43ea3cabc2082a04",
+            "ca6a22b486db81a9d79ca90ea7b99dfae2b82c4595019197dca7e92c28bc43ef"
+        ),
+        "bundled/keyboard_layouts/TextKeyboardLayout.行之-26键.json" to setOf(
+            "964ef07b9829eefefb4518463e9ef3ec14e2eeef01308fcce16f35b36773e044",
+            "249675e8a05c0b18a8e848673831a63219e46b2c1528673e658e6dce1914200d"
+        ),
+        "bundled/keyboard_layouts/TextKeyboardLayout.行之-万象九键v2.json" to setOf(
+            "ee3fcb2f76da6d110dcbf0d86f18a1a48e8975f16f12b02b62bf9f1f2a871805",
+            "2e312b507b5841f83232841b20cb8e14efeab2fce1e76d48ba7ad9e1e53f0922"
+        ),
+        "bundled/icon_themes/无题.json" to setOf(
+            "310b450cb8e40f4172ae9f326103cd5504c6da1fcfde8c23d9ed022fa5fcd896",
+            "4491fcaf0c6ac7ab34bb00735e5e64ae01ac40533849a2ca9335a2ae84f93293"
+        ),
         "bundled/symbols/symbols.json" to setOf(
             "aebdbb64523ada24e4149c9c80c1ac1c47294d113c84c047bd39a369f628dfae",
             "192825bdcf5134d7096c95e67e17d0d79989e424c664704a7a6d2df98dc30bcc"
@@ -170,7 +196,8 @@ object BundledPresets {
 
     private val iconThemeAssets = listOf(
         "谷歌.json",
-        "长日将烬.json"
+        "长日将烬.json",
+        "无题.json"
     )
 
     /**

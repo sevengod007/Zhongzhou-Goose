@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       publish_release:
-        description: '校验通过后发布 Nightly 预发布版（仅限默认分支）'
+        description: '校验通过后发布 FX Nightly 预发布版（仅限 Zhongzhou-Goose-fx 分支）'
         type: boolean
         default: false
   push:
     branches:
-      - Zhongzhou-Goose
+      - Zhongzhou-Goose-fx
     paths:
       - '**/**'
       - '!*.md'
@@ -38,9 +38,6 @@ jobs:
           - x86_64
     env:
       BUILD_ABI: ${{ matrix.abi }}
-      SIGN_KEY_BASE64: ${{ secrets.SIGNING_KEY }}
-      SIGN_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      SIGN_KEY_PWD: ${{ secrets.KEY_PASSWORD }}
     steps:
       - name: Fetch source code
         uses: actions/checkout@v7
@@ -85,8 +82,11 @@ jobs:
           ./prepare_personal_build.sh
 
       - name: Build signed ${{ matrix.abi }} Release and verify native dependencies and ART profile
+        # Inject the private key only here; SDK preparation must not decode it.
         env:
-          REQUIRE_RELEASE_SIGNING: 'true'
+          SIGN_KEY_BASE64: ${{ secrets.FX_SIGNING_KEY }}
+          SIGN_KEY_ALIAS: ${{ secrets.FX_KEY_ALIAS }}
+          SIGN_KEY_PWD: ${{ secrets.FX_KEY_PASSWORD }}
         run: |
           set -o pipefail
           bash tools/foxy-perf/build-release.sh "$RUNNER_TEMP/release-product" 2>&1 | tee build-output.log
@@ -128,6 +128,7 @@ jobs:
 
       - name: Check tools and pinned assets
         run: |
+          python3 -B -m unittest discover -s tools/signing -v
           python3 -B -m unittest discover -s tools -p 'test_*.py' -v
           python3 -B -m unittest discover -s tools/input-perf -p 'test_*.py' -v
           python3 -B tools/stroke-data/generate.py --check
@@ -137,7 +138,7 @@ jobs:
 
   nightly_release:
     needs: [build_commit, unit_test]
-    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_release && github.ref == 'refs/heads/Zhongzhou-Goose-fx' && github.repository == 'sevengod007/Zhongzhou-Goose'
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -172,6 +173,17 @@ jobs:
         with:
           pattern: direct-rime-frontend-*-release
           path: release-artifacts
+
+      - name: Setup Java for release signature verification
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Setup Android tools for release signature verification
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'build-tools;36.1.0'
 
       - name: Prepare release assets
         id: assets
@@ -216,7 +228,7 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ steps.tag.outputs.value }}
           target_commitish: ${{ github.sha }}
-          name: "中州鹅 ${{ steps.tag.outputs.value }}"
+          name: "中州鹅 FX ${{ steps.tag.outputs.value }}"
           body_path: release_notes.md
           prerelease: true
           files: final-release/*.apk

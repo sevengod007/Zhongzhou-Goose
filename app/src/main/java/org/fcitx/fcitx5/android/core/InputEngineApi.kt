@@ -16,6 +16,7 @@ private class ImmediateStateSnapshot(
     override val candidateActionContext get() = delegate.candidateActionContext
     override val candidateTabActionContext get() = delegate.candidateTabActionContext
     override val acceptsInput get() = delegate.acceptsInput
+    override val supportsSingleFirst get() = delegate.supportsSingleFirst
     override val isReady get() = delegate.isReady
     override val inputMethodEntryCached get() = frame.inputMethodEntry
     override val statusAreaActionsCached get() = frame.statusAreaActions

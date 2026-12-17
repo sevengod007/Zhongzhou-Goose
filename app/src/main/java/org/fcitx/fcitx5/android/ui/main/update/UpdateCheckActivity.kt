@@ -239,6 +239,12 @@ class UpdateCheckActivity : SettingsUiActivity() {
     private fun refreshLatestRelease() {
         val generation = ++releaseRefreshGeneration
         releaseRefreshJob?.cancel()
+        if (!BuildConfig.UPDATE_CHECKS_ENABLED) {
+            retryButton.visibility = View.GONE
+            checkProgress.visibility = View.GONE
+            latestVersionText.text = getString(R.string.stroke_test_update_disabled)
+            return
+        }
         retryButton.visibility = View.GONE
         checkProgress.visibility = View.VISIBLE
         latestVersionText.text = getString(R.string.update_checking)

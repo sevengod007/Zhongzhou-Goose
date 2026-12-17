@@ -27,6 +27,8 @@ interface FcitxImmediateState {
     val candidateActionContext: CandidateActionContext get() = CandidateActionContext(inputSession, 0)
     val candidateTabActionContext: CandidateTabActionContext get() = CandidateTabActionContext(inputSession, 0)
     val acceptsInput: Boolean get() = true
+    /** Whether this active engine explicitly supports the private single-first option. */
+    val supportsSingleFirst: Boolean get() = false
 
     val isReady: Boolean
 
@@ -183,6 +185,15 @@ interface FcitxAPI : FcitxImmediateState {
      * Returns false when no session is active or the engine rejects the option.
      */
     suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = false
+
+    /** Apply within the captured editor session and return the resulting candidate version. */
+    suspend fun setSingleFirstIfCurrent(enabled: Boolean, expectedSession: Long): CandidateActionContext? = null
+
+    /** Also reject a tap whose displayed candidate set has already changed. */
+    suspend fun setSingleFirstIfCurrent(enabled: Boolean, expected: CandidateActionContext): CandidateActionContext? {
+        if (candidateActionContext != expected) return null
+        return setSingleFirstIfCurrent(enabled, expected.inputSession)
+    }
 
     suspend fun getCandidates(offset: Int, limit: Int): Array<CandidateWord>
 

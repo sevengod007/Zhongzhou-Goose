@@ -2,7 +2,7 @@ name: Codespaces
 
 on:
   pull_request:
-    branches: [Zhongzhou-Goose]
+    branches: [Zhongzhou-Goose-fx]
     paths: &container-inputs
       - '.devcontainer/**'
       - '.vscode/tasks.json'
@@ -20,7 +20,7 @@ on:
       - 'tools/verify-direct-rime-apk.py'
       - 'tools/audit-direct-rime-link.py'
   push:
-    branches: [Zhongzhou-Goose]
+    branches: [Zhongzhou-Goose-fx]
     paths: *container-inputs
   workflow_dispatch:
 

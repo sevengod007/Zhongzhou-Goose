@@ -58,6 +58,8 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -73,6 +75,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.CapabilityFlag
+import org.fcitx.fcitx5.android.core.CandidateActionContext
 import org.fcitx.fcitx5.android.core.FcitxAPI
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.FcitxKeyMapping
@@ -883,6 +886,35 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     /** Same editor-gated service queue as keys and candidates, retaining the displayed tab target. */
     fun postCandidateTabAction(target: org.fcitx.fcitx5.android.core.CandidateTabActionTarget): Job =
         postFcitxKeyJob("tab") { triggerCandidateListTabActionIfCurrent(target) }
+
+    fun postSingleFirst(enabled: Boolean, expected: CandidateActionContext): Deferred<CandidateActionContext?> {
+        val result = CompletableDeferred<CandidateActionContext?>()
+        if (expected.inputSession != FcitxDaemon.currentInputSession) {
+            result.complete(null)
+            return result
+        }
+        // A click is bound to the displayed candidates. Cleanup only disables the
+        // option in the same editor, even if earlier queued keys changed its version.
+        val job = postFcitxKeyJob("single-first") {
+            result.complete(if (enabled) setSingleFirstIfCurrent(true, expected)
+                else setSingleFirstIfCurrent(false, expected.inputSession))
+        }
+        job.invokeOnCompletion { result.complete(null) }
+        return result
+    }
+
+    fun postSingleFirst(enabled: Boolean, expectedSession: Long): Deferred<CandidateActionContext?> {
+        val result = CompletableDeferred<CandidateActionContext?>()
+        if (expectedSession != FcitxDaemon.currentInputSession) {
+            result.complete(null)
+            return result
+        }
+        val job = postFcitxKeyJob("single-first") {
+            result.complete(setSingleFirstIfCurrent(enabled, expectedSession))
+        }
+        job.invokeOnCompletion { result.complete(null) }
+        return result
+    }
 
     private suspend fun FcitxAPI.applyCandidatePagingModeIfNeeded(mode: Int) {
         if (appliedCandidatePagingMode == mode) return

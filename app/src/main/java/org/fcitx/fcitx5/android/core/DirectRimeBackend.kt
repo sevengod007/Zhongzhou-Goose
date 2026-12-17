@@ -16,6 +16,7 @@ import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
 import org.fcitx.fcitx5.android.core.engine.RimeEngineStore
+import org.fcitx.fcitx5.android.core.engine.RimeEngineSelection
 import org.fcitx.fcitx5.android.data.WanxiangAdvancedFiles
 import org.fcitx.fcitx5.android.data.RimeProfileImportTransaction
 import org.fcitx.fcitx5.android.data.RimeProfileUpdateInstaller
@@ -886,6 +887,32 @@ class DirectRimeBackend(context: Context) : InputEngine, FrontendPublicationSnap
     override suspend fun setRimeOption(name: String, enabled: Boolean): Boolean = onOwner {
         demandSessionForAction()
         act(8, if (enabled) 1 else 0, name)?.ready == true
+    }
+
+    override val supportsSingleFirst: Boolean
+        get() = keyGate.canProcess() && snapshot?.ready == true &&
+            engineOperations.activeSelection == RimeEngineSelection.Builtin
+
+    /** Apply within the captured editor and candidate version. */
+    override suspend fun setSingleFirstIfCurrent(
+        enabled: Boolean,
+        expected: CandidateActionContext
+    ): CandidateActionContext? = onOwner {
+        if (candidateActionContext != expected) return@onOwner null
+        applySingleFirstOnOwner(enabled, expected.inputSession)
+    }
+
+    private fun applySingleFirstOnOwner(enabled: Boolean, expectedSession: Long): CandidateActionContext? {
+        val previous = snapshot
+        if (inputSession != expectedSession || !supportsSingleFirst || previous?.ready != true ||
+            (enabled && previous.preedit.isEmpty())) return null
+        val result = act(8, if (enabled) 1 else 0, "_single_first") ?: return null
+        if (!result.ready || result.generation != expectedSession || snapshot !== result) return null
+        return candidateActionContext.takeIf { it.inputSession == expectedSession }
+    }
+
+    override suspend fun setSingleFirstIfCurrent(enabled: Boolean, expectedSession: Long): CandidateActionContext? = onOwner {
+        applySingleFirstOnOwner(enabled, expectedSession)
     }
 
     private suspend fun maintain(refreshAfterOperation: Boolean = true, operation: () -> Unit) =

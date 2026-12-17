@@ -1,6 +1,6 @@
 # Android Rime SDK and shared presets
 
-`rime-sdk.lock.json` pins a release of [SandyYuR/librime](https://github.com/SandyYuR/librime/tree/zhongzhou): an exact tag, source commit and SDK SHA-256. The root Gradle task `prepareRimeSdk` downloads, verifies and extracts that version to the ignored `native/rime-sdk/` directory. Native configuration and OpenCC asset preparation depend on this task automatically, including JVM builds that prepare app assets.
+`rime-sdk.lock.json` pins an FX release of [sevengod007/librime](https://github.com/sevengod007/librime/tree/fx): an exact tag, source commit and SDK SHA-256. The FX engine is based on [SandyYuR/librime](https://github.com/SandyYuR/librime/tree/zhongzhou), retaining the cached schema algebra mapping, letter-input syllable tabs and composition-scoped single-character-first option. The root Gradle task `prepareRimeSdk` downloads, verifies and extracts that version to the ignored `native/rime-sdk/` directory. Native configuration and OpenCC asset preparation depend on this task automatically, including JVM builds that prepare app assets.
 
 The only remaining submodule, `rime-prelude`, supplies punctuation and key-binding presets. `rime-data/default.yaml` supplies shared defaults without bundling a Chinese scheme.
 

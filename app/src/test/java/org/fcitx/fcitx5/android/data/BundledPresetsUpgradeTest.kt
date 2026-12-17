@@ -102,12 +102,12 @@ class BundledPresetsUpgradeTest {
         val layoutAssets = ReflectionHelpers.getStaticField<MutableList<String>>(BundledPresets::class.java, "layoutAssets")
         val themeAssets = ReflectionHelpers.getStaticField<MutableList<String>>(BundledPresets::class.java, "themeAssets")
         val iconThemeAssets = ReflectionHelpers.getStaticField<MutableList<String>>(BundledPresets::class.java, "iconThemeAssets")
-        val retiredNames = listOf(
-            "九键布局", "行之-26键", "行之-万象九键v2"
-        )
-        retiredNames.forEach { name -> assertFalse(layoutAssets.contains("TextKeyboardLayout.$name.json")) }
+        val compatibleNames = listOf("九键布局", "行之-26键", "行之-万象九键v2")
+        compatibleNames.forEach { name ->
+            assertTrue(layoutAssets.contains("TextKeyboardLayout.$name.json"))
+        }
         assertTrue(layoutAssets.contains("TextKeyboardLayout.Z-新万象9键+26键.json"))
-        assertFalse(iconThemeAssets.contains("无题.json"))
+        assertTrue(iconThemeAssets.contains("无题.json"))
         assertFalse(themeAssets.contains("braun-minimal-light.json"))
         assertFalse(themeAssets.contains("braun-minimal-dark.json"))
         assertFalse(themeAssets.contains("wechat-light.json"))
@@ -142,6 +142,76 @@ class BundledPresetsUpgradeTest {
         }
     }
 
+    @Test fun restoredPersonalLayoutsAndUntitledIconInstallWithoutReplacingUserEdits() {
+        val ext = requireNotNull(appContext.getExternalFilesDir(null))
+        val configDir = requireNotNull(UserConfigFiles.configDir()).apply { mkdirs() }
+        val layoutAssets = ReflectionHelpers.getStaticField<MutableList<String>>(
+            BundledPresets::class.java, "layoutAssets"
+        )
+        val iconAssets = ReflectionHelpers.getStaticField<MutableList<String>>(
+            BundledPresets::class.java, "iconThemeAssets"
+        )
+        val sizeRegistry = ReflectionHelpers.getStaticField<Map<String, Set<Int>>>(
+            BundledPresets::class.java, "assetSizes"
+        )
+        val digestRegistry = ReflectionHelpers.getStaticField<Map<String, Set<String>>>(
+            BundledPresets::class.java, "originalAssetDigests"
+        )
+        val fixtureNames = listOf("九键布局", "行之-26键", "行之-万象九键v2")
+        val fixtures = fixtureNames.associateWith(::retiredLayoutFixture)
+        try {
+            for (name in fixtureNames) {
+                val path = "bundled/keyboard_layouts/TextKeyboardLayout.$name.json"
+                val fileName = "TextKeyboardLayout.$name.json"
+                assertTrue(layoutAssets.contains(fileName))
+                assertEquals(
+                    setOf(fixtures.getValue(name).size, fixtures.getValue(name).size - fixtures.getValue(name).count { it == '\r'.code.toByte() }),
+                    sizeRegistry[path]
+                )
+                assertTrue(digestRegistry.getValue(path).contains(sha256(fixtures.getValue(name))))
+                // The gzip fixture preserves the released CRLF payload; the checked-in asset is LF.
+                val lf = fixtures.getValue(name).decodeToString().replace("\r\n", "\n").encodeToByteArray()
+                assertTrue(digestRegistry.getValue(path).contains(sha256(lf)))
+                val destination = UserConfigFiles.textKeyboardLayoutJson(name)!!
+                destination.parentFile!!.mkdirs()
+                destination.delete()
+                destination.writeBytes(fixtures.getValue(name))
+                val expected = File("src/main/assets/bundled/keyboard_layouts/$fileName").readBytes()
+                assertEquals(1, install(path, destination, expected))
+                assertArrayEquals("upgrade original CRLF $name", expected, destination.readBytes())
+                // Same-length user content is not a source digest and must remain untouched.
+                val edited = expected.clone().also { it[it.lastIndex] = if (it.last() == 0x20.toByte()) 0x21 else 0x20 }
+                assertEquals(expected.size, edited.size)
+                destination.writeBytes(edited)
+                ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+                assertArrayEquals("preserve edited $name", edited, destination.readBytes())
+            }
+
+            val iconPath = "bundled/icon_themes/无题.json"
+            val iconSource = File("src/main/assets/$iconPath").readBytes()
+            assertTrue(iconAssets.contains("无题.json"))
+            assertEquals(setOf(14531, 14542), sizeRegistry[iconPath])
+            assertEquals(setOf(
+                "310b450cb8e40f4172ae9f326103cd5504c6da1fcfde8c23d9ed022fa5fcd896",
+                "4491fcaf0c6ac7ab34bb00735e5e64ae01ac40533849a2ca9335a2ae84f93293"
+            ), digestRegistry[iconPath])
+            assertTrue(digestRegistry.getValue(iconPath).contains(sha256(iconSource)))
+            val iconDestination = File(ext, "icon_themes/无题.json").apply { parentFile!!.mkdirs(); delete() }
+            ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+            assertArrayEquals(iconSource, iconDestination.readBytes())
+            val editedIcon = iconSource.clone().also { it[it.lastIndex] = if (it.last() == 0x20.toByte()) 0x21 else 0x20 }
+            iconDestination.writeBytes(editedIcon)
+            ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+            assertArrayEquals(editedIcon, iconDestination.readBytes())
+        } finally {
+            fixtureNames.forEach { UserConfigFiles.textKeyboardLayoutJson(it)?.delete() }
+            File(ext, "icon_themes/无题.json").delete()
+        }
+    }
+
+    private fun sha256(bytes: ByteArray): String = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(bytes).joinToString("") { "%02x".format(it) }
+
     @Test fun discontinuedLayoutOriginalsAndUserEditsSurviveTwoInstalls() {
         val configDir = requireNotNull(UserConfigFiles.configDir())
         val profile = AppPrefs.getInstance().keyboard.textKeyboardLayoutProfile
@@ -159,7 +229,10 @@ class BundledPresetsUpgradeTest {
 
                     repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
 
-                    assertArrayEquals("$name", bytes, destination.readBytes())
+                    val expected = if (bytes.contentEquals(original)) {
+                        File("src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.$name.json").readBytes()
+                    } else bytes
+                    assertArrayEquals("$name", expected, destination.readBytes())
                     assertEquals(name, profile.getValue())
                 }
             }
@@ -196,7 +269,10 @@ class BundledPresetsUpgradeTest {
         profile.setValue(UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE)
         try {
             repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
-            assertArrayEquals(original, oldLayout.readBytes())
+            assertArrayEquals(
+                File("src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.九键布局.json").readBytes(),
+                oldLayout.readBytes()
+            )
             assertEquals(UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE, profile.getValue())
         } finally {
             profile.setValue(previousProfile)
