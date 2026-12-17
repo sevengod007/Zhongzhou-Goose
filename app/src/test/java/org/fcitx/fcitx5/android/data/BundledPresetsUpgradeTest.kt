@@ -43,6 +43,24 @@ class BundledPresetsUpgradeTest {
     )
     private fun install(file: File) = install(asset, file, current)
 
+    /**
+     * Robolectric cannot reliably open the non-ASCII names in the compiled asset ZIP.
+     * Feed the real source bytes through the existing per-asset installation seam, then
+     * run the complete installer to retain coverage of profile selection and migration.
+     * Asset registration and payload digests are checked separately below; this helper
+     * deliberately does not claim to test Android AssetManager's ZIP-path handling.
+     */
+    private fun installFromSourceThenRunInstaller(assetPath: String, destination: File) {
+        install(assetPath, destination, File("src/main/assets/$assetPath").readBytes())
+        ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+    }
+
+    private fun sameLengthWhitespaceEdit(bytes: ByteArray): ByteArray = bytes.clone().also {
+        val offset = it.indexOf(' '.code.toByte())
+        check(offset >= 0) { "Expected an indentation space in the JSON fixture" }
+        it[offset] = '\t'.code.toByte()
+    }
+
     @Before fun clearHandledVersions() { handled.clear() }
 
     private fun oldSkin(fixture: String): String = requireNotNull(
@@ -179,11 +197,12 @@ class BundledPresetsUpgradeTest {
                 val expected = File("src/main/assets/bundled/keyboard_layouts/$fileName").readBytes()
                 assertEquals(1, install(path, destination, expected))
                 assertArrayEquals("upgrade original CRLF $name", expected, destination.readBytes())
-                // Same-length user content is not a source digest and must remain untouched.
-                val edited = expected.clone().also { it[it.lastIndex] = if (it.last() == 0x20.toByte()) 0x21 else 0x20 }
+                // Exercise the digest guard, including source-sized edits, not just a failed asset read.
+                val edited = sameLengthWhitespaceEdit(expected)
                 assertEquals(expected.size, edited.size)
+                assertFalse(expected.contentEquals(edited))
                 destination.writeBytes(edited)
-                ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+                installFromSourceThenRunInstaller(path, destination)
                 assertArrayEquals("preserve edited $name", edited, destination.readBytes())
             }
 
@@ -197,11 +216,13 @@ class BundledPresetsUpgradeTest {
             ), digestRegistry[iconPath])
             assertTrue(digestRegistry.getValue(iconPath).contains(sha256(iconSource)))
             val iconDestination = File(ext, "icon_themes/无题.json").apply { parentFile!!.mkdirs(); delete() }
-            ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+            installFromSourceThenRunInstaller(iconPath, iconDestination)
             assertArrayEquals(iconSource, iconDestination.readBytes())
-            val editedIcon = iconSource.clone().also { it[it.lastIndex] = if (it.last() == 0x20.toByte()) 0x21 else 0x20 }
+            val editedIcon = sameLengthWhitespaceEdit(iconSource)
+            assertEquals(iconSource.size, editedIcon.size)
+            assertFalse(iconSource.contentEquals(editedIcon))
             iconDestination.writeBytes(editedIcon)
-            ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install")
+            installFromSourceThenRunInstaller(iconPath, iconDestination)
             assertArrayEquals(editedIcon, iconDestination.readBytes())
         } finally {
             fixtureNames.forEach { UserConfigFiles.textKeyboardLayoutJson(it)?.delete() }
@@ -219,21 +240,26 @@ class BundledPresetsUpgradeTest {
         try {
             for (name in listOf("九键布局", "行之-26键", "行之-万象九键v2")) {
                 val original = retiredLayoutFixture(name)
-                for (bytes in listOf(original, original + byteArrayOf(' '.code.toByte()))) {
-                    configDir.listFiles()?.filter { it.name.startsWith("TextKeyboardLayout.") }
-                        ?.forEach { it.delete() }
-                    val destination = UserConfigFiles.textKeyboardLayoutJson(name)!!
-                    destination.parentFile!!.mkdirs()
-                    destination.writeBytes(bytes)
-                    profile.setValue(name)
+                val lf = original.decodeToString().replace("\r\n", "\n").encodeToByteArray()
+                val assetPath = "bundled/keyboard_layouts/TextKeyboardLayout.$name.json"
+                val source = File("src/main/assets/$assetPath").readBytes()
+                for (released in listOf(original, lf)) {
+                    for (bytes in listOf(released, sameLengthWhitespaceEdit(released), released + byteArrayOf(' '.code.toByte()))) {
+                        // Each seed represents a separate upgrade; keep the markers between the two installs.
+                        handled.clear()
+                        configDir.listFiles()?.filter { it.name.startsWith("TextKeyboardLayout.") }
+                            ?.forEach { it.delete() }
+                        val destination = UserConfigFiles.textKeyboardLayoutJson(name)!!
+                        destination.parentFile!!.mkdirs()
+                        destination.writeBytes(bytes)
+                        profile.setValue(name)
 
-                    repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+                        repeat(2) { installFromSourceThenRunInstaller(assetPath, destination) }
 
-                    val expected = if (bytes.contentEquals(original)) {
-                        File("src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.$name.json").readBytes()
-                    } else bytes
-                    assertArrayEquals("$name", expected, destination.readBytes())
-                    assertEquals(name, profile.getValue())
+                        val expected = if (bytes.contentEquals(released)) source else bytes
+                        assertArrayEquals("$name (${released.size} -> ${bytes.size})", expected, destination.readBytes())
+                        assertEquals(name, profile.getValue())
+                    }
                 }
             }
 
@@ -246,11 +272,19 @@ class BundledPresetsUpgradeTest {
             currentLayout.parentFile!!.mkdirs()
             currentLayout.writeText("{\"userLayout\":true}")
             profile.setValue("水彩")
-            for (bytes in listOf(originalIcon, originalIcon + byteArrayOf(' '.code.toByte()))) {
-                iconFile.writeBytes(bytes)
-                repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
-                assertArrayEquals("无题 icon theme", bytes, iconFile.readBytes())
-                assertEquals("水彩", profile.getValue())
+            val iconPath = "bundled/icon_themes/无题.json"
+            val iconSource = File("src/main/assets/$iconPath").readBytes()
+            val crlfIcon = originalIcon.decodeToString().replace("\r\n", "\n")
+                .replace("\n", "\r\n").encodeToByteArray()
+            for (released in listOf(originalIcon, crlfIcon)) {
+                for (bytes in listOf(released, sameLengthWhitespaceEdit(released), released + byteArrayOf(' '.code.toByte()))) {
+                    handled.clear()
+                    iconFile.writeBytes(bytes)
+                    repeat(2) { installFromSourceThenRunInstaller(iconPath, iconFile) }
+                    val expected = if (bytes.contentEquals(released)) iconSource else bytes
+                    assertArrayEquals("无题 icon theme (${released.size} -> ${bytes.size})", expected, iconFile.readBytes())
+                    assertEquals("水彩", profile.getValue())
+                }
             }
         } finally {
             profile.setValue(previousProfile)
@@ -268,7 +302,11 @@ class BundledPresetsUpgradeTest {
         val previousProfile = profile.getValue()
         profile.setValue(UserConfigFiles.DEFAULT_TEXT_KEYBOARD_LAYOUT_PROFILE)
         try {
-            repeat(2) { ReflectionHelpers.callInstanceMethod<Unit>(BundledPresets, "install") }
+            repeat(2) {
+                installFromSourceThenRunInstaller(
+                    "bundled/keyboard_layouts/TextKeyboardLayout.九键布局.json", oldLayout
+                )
+            }
             assertArrayEquals(
                 File("src/main/assets/bundled/keyboard_layouts/TextKeyboardLayout.九键布局.json").readBytes(),
                 oldLayout.readBytes()
