@@ -67,9 +67,8 @@ object ImeWebEditorBridgeServer {
         val apiBaseUrl: String get() = "http://$host:$port"
     }
 
-    // Serve the web editor from our own fork's GitHub Pages (contains the layout-editor
-    // PR changes: NumPadKey/MiniSpaceKey editing, LayoutSwitchKey switch targets).
-    private const val UPSTREAM_EDITOR_BASE = "https://sandyyur.github.io/ZzG-see-me/"
+    // Serve the web editor from our fork's GitHub Pages (includes FX layout-editor features).
+    private const val UPSTREAM_EDITOR_BASE = "https://sevengod007.github.io/ZzG-see-me/"
     private const val UPSTREAM_EDITOR_INDEX = "${UPSTREAM_EDITOR_BASE}index.html"
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
 

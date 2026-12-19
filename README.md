@@ -4,7 +4,7 @@
 
 中州鹅是一款直接调用 [Rime 中州韵](https://github.com/rime) 引擎的 Android 输入法。**Rime 方案**决定怎么打字、打出什么，**键盘布局**决定屏幕上有哪些键和手势，两者分开设置。
 
-[下载安装](https://github.com/SandyYuR/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sandyyur.github.io/ZzG-see-me/) · [反馈问题](https://github.com/SandyYuR/Zhongzhou-Goose/issues)
+[下载安装](https://github.com/SandyYuR/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sevengod007.github.io/ZzG-see-me/) · [反馈问题](https://github.com/SandyYuR/Zhongzhou-Goose/issues)
 
 ## 三步开始使用
 
