@@ -31,7 +31,7 @@ class FxBuildIdentityTest {
     @Before fun clearBefore() { prefs.edit().clear().commit() }
     @After fun clearAfter() { prefs.edit().clear().commit() }
 
-    @Test fun fxIdentityUsesItsOwnRepositoryAndKeepsUpstreamManualsSeparate() {
+    @Test fun fxIdentityUsesItsOwnRepositoryAndManuals() {
         assertEquals("io.github.sandyyur.zhongzhougoose.fx.debug", BuildConfig.APPLICATION_ID)
         assertTrue(BuildConfig.IS_FX_BUILD)
         assertEquals("中州鹅 FX", context.getString(R.string.direct_rime_app_name))
@@ -39,8 +39,12 @@ class FxBuildIdentityTest {
         assertEquals("中州鹅 FX", context.getString(R.string.app_name))
         assertEquals("https://github.com/sevengod007/Zhongzhou-Goose", Const.githubRepo)
         assertTrue(Const.sourceUrl.startsWith(Const.githubRepo + "/tree/"))
-        assertTrue(Const.directRimeGuideUrl.startsWith(Const.upstreamGithubRepo + "/blob/docs/"))
-        assertTrue(Const.directRimeMaintainerUrl.startsWith(Const.upstreamGithubRepo + "/blob/docs/"))
+        assertTrue(Const.directRimeGuideUrl.startsWith(Const.githubRepo + "/blob/docs/"))
+        assertTrue(Const.directRimeMaintainerUrl.startsWith(Const.githubRepo + "/blob/docs/"))
+        assertTrue(Const.directRimeGuideUrl.endsWith("/docs/manual/DIRECT_RIME_USER_GUIDE_zh-CN.md"))
+        assertTrue(Const.directRimeMaintainerUrl.endsWith("/docs/maintainer/DIRECT_RIME_MAINTAINER_GUIDE_zh-CN.md"))
+        assertEquals(Const.directRimeGuideUrl + "#常见问题", Const.faqUrl)
+        assertEquals(Const.directRimeGuideUrl + "#隐私与数据", Const.privacyPolicyUrl)
         assertEquals(Const.githubRepo + "/releases", Const.releasesUrl)
         assertFalse(BuildConfig.UPDATE_CHECKS_ENABLED)
     }
