@@ -6,6 +6,8 @@ import kotlinx.coroutines.channels.Channel
 import org.fcitx.directrime.Snapshot
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
+import org.fcitx.fcitx5.android.core.engine.RimeEngineKind
+import org.fcitx.fcitx5.android.core.engine.RimeEngineSelection
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestDelegate
 import org.fcitx.fcitx5.android.testing.FcitxDaemonTestShadow
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
@@ -37,6 +39,8 @@ class CandidateSelectionQueueTest {
         val registry: FcitxLifecycleRegistry = ReflectionHelpers.getField(backend, "registry")
         val service = Robolectric.buildService(FcitxInputMethodService::class.java).get()
         val jobs: Channel<Job> = ReflectionHelpers.getField(service, "jobs")
+        val option = org.fcitx.fcitx5.android.data.prefs.AppPrefs.getInstance().keyboard.singleFirstEnabled
+        val original = option.getValue()
         var queueConsumer: Job? = null
         try {
             ReflectionHelpers.setField(backend, "started", true)
@@ -121,7 +125,67 @@ class CandidateSelectionQueueTest {
             withTimeout(5_000) { service.postCandidateSelection(target).awaitServiceCompletion() }
             assertEquals(11 to 17, CandidateSelectionNativeShadow.selections.last())
             assertFalse(backend.selectCandidateIfCurrent(old.index, old.global, old.context))
+
+            option.setValue(false)
+            val beforeBlocked = CandidateSelectionNativeShadow.operations.toList()
+            withTimeout(5_000) {
+                assertNull(service.postSingleFirst(true, backend.candidateActionContext).await())
+                assertNull(service.postSingleFirst(true, generation).await())
+            }
+            assertEquals(beforeBlocked, CandidateSelectionNativeShadow.operations)
+            option.setValue(true)
+            // An option tap queued after a selection must not invalidate that earlier tap.
+            val selected = service.postCandidateSelection(displayedTarget())
+            val beforeOption = backend.candidateActionContext
+            val enabled = service.postSingleFirst(true, generation)
+            withTimeout(5_000) {
+                selected.awaitServiceCompletion()
+                val applied = requireNotNull(enabled.await())
+                assertEquals(generation, applied.inputSession)
+                assertTrue(applied.version > beforeOption.version)
+            }
+            assertEquals(listOf("select", "_single_first=true"), CandidateSelectionNativeShadow.operations.takeLast(2))
+
+            // Disabling while a click is queued suppresses that click but still allows cleanup.
+            val blocked = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            service.postFcitxJob { blocked.complete(Unit); resume.await() }
+            withTimeout(5_000) { blocked.await() }
+            val waiting = service.postSingleFirst(true, backend.candidateActionContext)
+            option.setValue(false)
+            val reset = service.postSingleFirst(false, generation)
+            resume.complete(Unit)
+            withTimeout(5_000) {
+                assertNull(waiting.await())
+                assertNotNull(reset.await())
+            }
+            assertEquals(listOf("_single_first=true", "_single_first=false"),
+                CandidateSelectionNativeShadow.operations.takeLast(2))
+            option.setValue(true)
+            withTimeout(5_000) { assertNotNull(service.postSingleFirst(true, backend.candidateActionContext).await()) }
+
+            // A compatible external C API does not establish support for this private option.
+            val operations: DirectRimeEngineOperations = ReflectionHelpers.getField(backend, "engineOperations")
+            ReflectionHelpers.setField(operations, "activeSelection", RimeEngineSelection(RimeEngineKind.IMPORTED, "older"))
+            assertFalse(backend.supportsSingleFirst)
+            assertNull(backend.setSingleFirstIfCurrent(true, generation))
+            ReflectionHelpers.setField(operations, "activeSelection", RimeEngineSelection.Builtin)
+
+            // Cleanup queued by a discarded window cannot change a replacement editor.
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            service.postFcitxJob { entered.complete(Unit); release.await() }
+            withTimeout(5_000) { entered.await() }
+            val cleanup = service.postSingleFirst(false, generation)
+            backend.invalidateInputSession()
+            release.complete(Unit)
+            withTimeout(5_000) {
+                assertNull(cleanup.await())
+                assertNull(service.postSingleFirst(false, generation).await())
+            }
+            assertEquals("_single_first=true", CandidateSelectionNativeShadow.operations.last())
         } finally {
+            option.setValue(original)
             jobs.cancel()
             queueConsumer?.cancelAndJoin()
             backend.lifeCycleScope.coroutineContext[Job]?.cancelAndJoin()
@@ -145,9 +209,11 @@ internal class CandidateSelectionNativeShadow : NativeTestDelegate {
         var clearedTabs = 0
         val selections = mutableListOf<Pair<Int, Int>>()
         val tabSelections = mutableListOf<Int>()
+        val operations = mutableListOf<String>()
         fun reset(value: Long) {
             generation = value; revision = 0; word = ""; committed = ""; tabVersion = 0; clearedTabs = 0
             selections.clear(); tabSelections.clear()
+            operations.clear()
         }
         private fun snapshot(commit: String = "") = Snapshot(generation, ++revision, 0, true, 0,
             commit, "ni", "fixture", false, 0, true, 2, arrayOf(word), emptyArray(), arrayOf("同标签"),
@@ -165,11 +231,13 @@ internal class CandidateSelectionNativeShadow : NativeTestDelegate {
         check(value == generation && previous == revision)
         when (action) {
             1, 11 -> {
+                operations += "select"
                 selections += action to index
                 committed = if (action == 1) word else "扩展$index"
             }
             4 -> tabSelections += index
             7 -> clearedTabs++
+            8 -> operations.add("$name=${index != 0}")
             else -> error("Unexpected action $action")
         }
         return snapshot(if (action == 1 || action == 11) committed else "")

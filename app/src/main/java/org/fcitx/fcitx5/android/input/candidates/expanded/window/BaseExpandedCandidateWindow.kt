@@ -19,6 +19,7 @@ import org.fcitx.fcitx5.android.core.CandidateAction
 import org.fcitx.fcitx5.android.core.CandidateTabActionTarget
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.IconThemeManager
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.BooleanKey.ExpandedCandidatesEmpty
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesAttached
@@ -167,6 +168,88 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     }
 
     private var offsetJob: Job? = null
+    private val singleFirstPreference = AppPrefs.getInstance().keyboard.singleFirstEnabled
+    private val singleFirstPreferenceListener = ManagedPreference.OnChangeListener<Boolean> { _, enabled ->
+        if (attached && enabled != (candidateLayout.singleFirstKey.visibility == View.VISIBLE)) {
+            bindSingleFirst(enabled)
+        }
+    }
+    private var singleFirst = false
+    private var singleFirstSession = 0L
+    private var singleFirstJob: Job? = null
+    private var resetAfterRefresh: org.fcitx.fcitx5.android.core.CandidateActionContext? = null
+
+    // DiffUtil may preserve the formerly visible candidate across a reorder. Wait
+    // for a page from this operation (or a newer one in the same editor) to land.
+    private val pagesUpdatedListener: () -> Unit = {
+        val expected = resetAfterRefresh
+        if (expected != null) {
+            candidateLayout.recyclerView.post {
+                val presented = adapter.snapshot().items.firstOrNull()?.selectionTarget?.context
+                if (attached && resetAfterRefresh == expected &&
+                    presented?.inputSession == expected.inputSession && presented.version >= expected.version) {
+                    resetAfterRefresh = null
+                    candidateLayout.resetPosition()
+                    refreshBoundCandidateIndexes()
+                }
+            }
+        }
+    }
+
+    private fun bindSingleFirst(enabled: Boolean) {
+        candidateLayout.showSingleFirstKey(enabled)
+        if (!enabled) {
+            singleFirstJob?.cancel()
+            singleFirstJob = null
+            candidateLayout.singleFirstKey.setOnClickListener(null)
+            if (singleFirst) clearSingleFirstInEngine() else resetSingleFirstUi()
+            return
+        }
+        singleFirstSession = fcitx.runImmediately { inputSession }
+        resetSingleFirstUi()
+        candidateLayout.singleFirstKey.isEnabled =
+            fcitx.runImmediately { supportsSingleFirst } && !preeditState.isEmpty
+        candidateLayout.singleFirstKey.setOnClickListener { toggleSingleFirst() }
+    }
+
+    private fun resetSingleFirstUi() {
+        singleFirst = false
+        resetAfterRefresh = null
+        candidateLayout.setSingleFirst(false)
+    }
+
+    private fun clearSingleFirstInEngine() {
+        resetSingleFirstUi()
+        // Cleanup is editor-scoped, not candidate-version-scoped: keys already
+        // queued before closing the panel must not make this reset go stale.
+        service.postSingleFirst(false, singleFirstSession)
+    }
+
+    private fun toggleSingleFirst() {
+        if (!attached || !candidateLayout.singleFirstKey.isEnabled) return
+        val expected = fcitx.runImmediately { candidateActionContext }
+        if (expected.inputSession != singleFirstSession) return
+        val next = !singleFirst
+        singleFirst = next
+        candidateLayout.setSingleFirst(next)
+        candidateLayout.singleFirstKey.isEnabled = false
+        // Queue synchronously; cancelling the UI waiter must not cancel cleanup.
+        val update = service.postSingleFirst(next, expected)
+        singleFirstJob = service.lifecycleScope.launch {
+            val applied = update.await()
+            if (!attached || singleFirstSession != expected.inputSession) return@launch
+            if (applied == null) {
+                singleFirst = !next
+                candidateLayout.setSingleFirst(!next)
+                resetAfterRefresh = null
+            } else {
+                resetAfterRefresh = applied
+                pagesUpdatedListener()
+            }
+            candidateLayout.singleFirstKey.isEnabled =
+                fcitx.runImmediately { supportsSingleFirst } && !preeditState.isEmpty
+        }
+    }
 
     private val candidatesPager by lazy {
         Pager(
@@ -199,6 +282,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
     override fun onAttached() {
         if (attached) return
         attached = true
+        singleFirstPreference.registerOnChangeListener(singleFirstPreferenceListener)
+        bindSingleFirst(singleFirstPreference.getValue())
+        adapter.addOnPagesUpdatedListener(pagesUpdatedListener)
         IconThemeManager.addOnChangedListener(iconThemeListener)
         bar.expandButtonStateMachine.push(ExpandedCandidatesAttached)
         candidateLayout.embeddedKeyboard.also {
@@ -324,6 +410,9 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         attached = false
         sourceKeyboard.removeCandidateFilterSourceListener(sourceChanged)
         candidateLayout.strokeActionListener = null
+        singleFirstPreference.unregisterOnChangeListener(singleFirstPreferenceListener)
+        bindSingleFirst(false)
+        adapter.removeOnPagesUpdatedListener(pagesUpdatedListener)
         IconThemeManager.removeOnChangedListener(iconThemeListener)
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesDetached,
@@ -341,6 +430,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         if (!attached) return
         updateTabs(panel.tabs)
         if (empty) {
+            if (singleFirst) clearSingleFirstInEngine()
             windowManager.attachWindow(KeyboardWindow)
         }
     }
@@ -354,6 +444,17 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>>(t
         val hadStroke = keepsStrokePanel()
         panel = data
         if (!attached) return
+        if (candidateLayout.singleFirstKey.visibility == View.VISIBLE) {
+            val session = fcitx.runImmediately { inputSession }
+            if (singleFirstSession != session) {
+                singleFirstJob?.cancel()
+                singleFirstJob = null
+                singleFirstSession = session
+                resetSingleFirstUi()
+            }
+            candidateLayout.singleFirstKey.isEnabled = singleFirstJob?.isActive != true &&
+                fcitx.runImmediately { supportsSingleFirst } && !preeditState.isEmpty
+        }
         updateTabs(data.tabs)
         if (hadStroke && !keepsStrokePanel() && preeditState.isEmpty) {
             windowManager.attachWindow(KeyboardWindow)

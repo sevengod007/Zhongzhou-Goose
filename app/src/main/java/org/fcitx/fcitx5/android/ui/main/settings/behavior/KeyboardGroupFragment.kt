@@ -237,6 +237,7 @@ class KeyboardGroupFragment : ManagedPreferenceFragment(AppPrefs.getInstance().k
                 "rime_status_hints", "rime_status_hint_duration",
                 "highlight_first_candidate", "show_candidate_index_badge",
                 "candidate_index_badge_position", "candidate_index_badge_content",
+                "candidate_single_first_enabled",
                 "expanded_candidate_style",
                 "expanded_candidate_grid_span_count_portrait",
             ),

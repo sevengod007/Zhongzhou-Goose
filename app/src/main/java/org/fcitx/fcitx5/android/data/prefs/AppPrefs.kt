@@ -562,6 +562,11 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
             CandidateIndexBadgeContent.EngineLabel,
             enableUiOn = { showCandidateIndexBadge.getValue() }
         )
+        val singleFirstEnabled = switch(
+            R.string.candidate_single_first_enabled,
+            "candidate_single_first_enabled",
+            false
+        )
         val expandedCandidateStyle = enumList(
             R.string.expanded_candidate_style,
             "expanded_candidate_style",

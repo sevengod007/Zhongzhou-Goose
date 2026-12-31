@@ -208,6 +208,7 @@ object SettingsSearchIndex {
         R.string.show_candidate_index_badge to "show_candidate_index_badge",
         R.string.candidate_index_badge_position to "candidate_index_badge_position",
         R.string.candidate_index_badge_content to "candidate_index_badge_content",
+        R.string.candidate_single_first_enabled to "candidate_single_first_enabled",
         R.string.expanded_candidate_style to "expanded_candidate_style",
 
         /* 键盘 · 语音 */
@@ -1036,6 +1037,11 @@ object SettingsSearchIndex {
         SettingsSearchEntry(
             R.string.candidate_index_badge_content, P_INPUT,
             listOf("candidate badge content", "角标内容", "从0开始", "从1开始", "选词标签", "alternative_select_labels", "select_labels"),
+            route = keyboard(CANDIDATE)
+        ),
+        SettingsSearchEntry(
+            R.string.candidate_single_first_enabled, P_INPUT,
+            listOf("全/字", "全字", "单字优先", "候选筛选", "single first"),
             route = keyboard(CANDIDATE)
         ),
         SettingsSearchEntry(

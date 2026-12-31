@@ -8,7 +8,14 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
+import android.view.View
 import android.widget.ScrollView
 import androidx.constraintlayout.widget.ConstraintLayout
 import org.fcitx.fcitx5.android.R
@@ -20,6 +27,7 @@ import org.fcitx.fcitx5.android.input.keyboard.ImageKeyView
 import org.fcitx.fcitx5.android.input.keyboard.ImageLayoutSwitchKey
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
 import org.fcitx.fcitx5.android.input.keyboard.ReturnKey
+import org.fcitx.fcitx5.android.input.keyboard.TextKeyView
 import org.fcitx.fcitx5.android.utils.setVerticalScrollbarThumbColor
 import org.fcitx.fcitx5.android.utils.singleSideBorderDrawable
 import splitties.dimensions.dp
@@ -41,7 +49,7 @@ import splitties.views.dsl.recyclerview.recyclerView
 import splitties.views.imageResource
 
 @SuppressLint("ViewConstructor")
-class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout(context) {
+class ExpandedCandidateLayout(context: Context, private val theme: Theme) : ConstraintLayout(context) {
 
     class Keyboard(context: Context, theme: Theme) : BaseKeyboard(context, theme, { Layout }, themeKeyGroup = "candidate-navigation") {
         override fun currentLayoutSignature(): String = "ExpandedCandidate"
@@ -106,6 +114,70 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
     }
 
     val tabsContainer = constraintLayout()
+
+    companion object {
+        const val SingleFirstKeyId = 0xff57
+    }
+
+    /** 固定在展开候选侧栏底部，不参与笔画过滤栏/音节栏滚动。 */
+    val singleFirstKey = TextKeyView(
+        context,
+        theme,
+        KeyDef.Appearance.Text(
+            displayText = "",
+            textSize = 16f,
+            percentWidth = 1f,
+            variant = KeyDef.Appearance.Variant.Alternative,
+            viewId = SingleFirstKeyId
+        )
+    ).apply {
+        visibility = View.GONE
+        isEnabled = false
+        tag = SingleFirstKeyId
+        mainText.text = singleFirstLabelText(false)
+    }
+
+    // With the action GONE the tab column gets the full height. If both are
+    // absent, the list uses the full width up to the navigation keyboard.
+    internal fun showSingleFirstKey(show: Boolean) {
+        val target = if (show) View.VISIBLE else View.GONE
+        if (singleFirstKey.visibility == target) return
+        singleFirstKey.visibility = target
+        if (!show) singleFirstKey.isEnabled = false
+        recyclerView.layoutParams = (recyclerView.layoutParams as ConstraintLayout.LayoutParams).apply {
+            leftToRightOf(if (show) singleFirstKey else tabsContainer)
+        }
+    }
+
+    private var singleFirstState = false
+    val singleFirst: Boolean get() = singleFirstState
+
+    fun setSingleFirst(value: Boolean) {
+        if (singleFirstState == value) return
+        singleFirstState = value
+        singleFirstKey.mainText.text = singleFirstLabelText(value)
+    }
+
+    private fun singleFirstLabelText(single: Boolean): CharSequence {
+        val builder = SpannableStringBuilder("全/字")
+        val dim = (theme.altKeyTextColor and 0x00FFFFFF) or (0x80 shl 24)
+        fun style(start: Int, on: Boolean) {
+            val end = start + 1
+            if (on) {
+                builder.setSpan(StyleSpan(Typeface.BOLD), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                builder.setSpan(ForegroundColorSpan(theme.altKeyTextColor), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else {
+                builder.setSpan(RelativeSizeSpan(0.8f), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                builder.setSpan(ForegroundColorSpan(dim), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        style(0, !single)
+        style(2, single)
+        builder.setSpan(RelativeSizeSpan(0.8f), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        builder.setSpan(ForegroundColorSpan(dim), 1, 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return builder
+    }
+
     var strokeActionListener: ((org.fcitx.fcitx5.android.core.StrokeActionTarget) -> Unit)? = null
     val strokeBar = org.fcitx.fcitx5.android.input.keyboard.StrokeFilterBar(
         context, theme, true,
@@ -160,11 +232,16 @@ class ExpandedCandidateLayout(context: Context, theme: Theme) : ConstraintLayout
                 singleSideBorderDrawable(dp(1), theme.dividerColor, Gravity.LEFT, inset)
         }
 
+        add(singleFirstKey, lParams(0, resources.getDimensionPixelSize(R.dimen.expanded_candidate_row_height)) {
+            matchConstraintPercentWidth = 0.15f
+            leftOfParent()
+            bottomOfParent()
+        })
         add(tabsContainer, lParams {
             matchConstraintPercentWidth = 0.15f
             topOfParent()
             leftOfParent()
-            bottomOfParent()
+            above(singleFirstKey)
         })
         tabsContainer.apply {
             add(strokeScroll, lParams(matchParent, matchParent))

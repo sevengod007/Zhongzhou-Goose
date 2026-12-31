@@ -13,13 +13,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.paging.PagingData
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.core.CandidateActionContext
 import org.fcitx.fcitx5.android.core.CandidateSelectionTarget
 import org.fcitx.fcitx5.android.core.CandidateWord
+import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.ui.main.settings.behavior.KeyboardGroupFragment
 import org.fcitx.fcitx5.android.data.theme.ThemePreset
+import org.fcitx.fcitx5.android.data.prefs.SplitKeyboardStateManager
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.candidates.CandidateViewHolder
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.BaseExpandedCandidateWindow
@@ -33,10 +37,78 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
 class PagingCandidateViewAdapterTest {
+    @Test fun singleFirstPreferenceBelongsToCandidateStyleAndIsOptIn() {
+        val keyboard = AppPrefs.getInstance().keyboard
+        val pref = keyboard.singleFirstEnabled
+        assertFalse(pref.defaultValue)
+        assertTrue(pref.key in KeyboardGroupFragment.KEYS_BY_GROUP.getValue(KeyboardGroupFragment.GROUP_CANDIDATE))
+        val ui = keyboard.managedPreferencesUi.single { it.key == pref.key }
+        assertEquals("启用候选全/字筛选（需要引擎支持）",
+            ui.createUi(org.robolectric.RuntimeEnvironment.getApplication()).title.toString())
+    }
+
+    @Test fun singleFirstKeyMatchesOneCandidateRowAtDifferentPanelHeights() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner()
+        try {
+            val activity = controller.get()
+            SplitKeyboardStateManager.init(activity)
+            val theme = ThemePreset.MaterialLight
+            val panel = ExpandedCandidateLayout(activity, theme)
+            val adapter = object : GridPagingCandidateViewAdapter(theme) {}
+            panel.recyclerView.layoutManager = GridLayoutManager(activity, 4)
+            panel.recyclerView.adapter = adapter
+            activity.setContentView(panel)
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            adapter.submitData(owner.lifecycle, PagingData.from(listOf(CandidateWord("1", "你", ""))))
+            shadowOf(Looper.getMainLooper()).idle()
+
+            val width = 1400
+            val widthSpec = View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY)
+            for (height in listOf(360, 560)) {
+                fun measure() {
+                    panel.measure(widthSpec, View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+                    panel.layout(0, 0, width, height)
+                }
+                measure()
+                assertEquals(View.GONE, panel.singleFirstKey.visibility)
+                assertFalse(panel.singleFirstKey.isEnabled)
+                assertEquals(height, panel.tabsContainer.bottom)
+                assertEquals(210, panel.tabsContainer.right)
+                assertEquals(panel.tabsContainer.right, panel.recyclerView.left)
+                panel.tabsContainer.visibility = View.GONE
+                measure()
+                assertEquals(0, panel.recyclerView.left)
+                panel.showSingleFirstKey(true)
+                measure()
+                assertEquals(210, panel.recyclerView.left)
+                panel.tabsContainer.visibility = View.VISIBLE
+                measure()
+                assertEquals(View.VISIBLE, panel.singleFirstKey.visibility)
+                assertEquals(panel.tabsContainer.right, panel.recyclerView.left)
+                val row = checkNotNull(panel.recyclerView.findViewHolderForAdapterPosition(0)).itemView
+                assertEquals(row.height, panel.singleFirstKey.height)
+                assertEquals(height, panel.singleFirstKey.bottom)
+                panel.singleFirstKey.isEnabled = true
+                assertEquals(panel.singleFirstKey.top, panel.tabsContainer.bottom)
+                panel.showSingleFirstKey(false)
+                measure()
+                assertEquals(height, panel.tabsContainer.bottom)
+                assertEquals(210, panel.recyclerView.left)
+                assertFalse(panel.singleFirstKey.isEnabled)
+            }
+        } finally {
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+            shadowOf(Looper.getMainLooper()).idle()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun fontChangeStillAcceptsTheNewOffsetBeforeAnyHolderConsumesIt() = fixture { view, adapter, fonts, candidates ->
         fonts.publish()
         adapter.fullBinds = 0
@@ -107,6 +179,48 @@ class PagingCandidateViewAdapterTest {
         runRefresh.invoke(window, request)
         layout(view)
         assertEquals(0, adapter.fullBinds)
+    }
+
+    @Test fun oldPageUpdatesCannotConsumeTheSingleFirstScrollReset() = fixture { view, adapter, _, candidates ->
+        val window = Window(adapter, view.layoutManager!!)
+        SplitKeyboardStateManager.init(view.context)
+        val candidateLayout = ExpandedCandidateLayout(view.context, ThemePreset.MaterialLight)
+        ReflectionHelpers.setField(candidateLayout, "recyclerView", view)
+        ReflectionHelpers.setField(window, "candidateLayout", candidateLayout)
+        ReflectionHelpers.setField(window, "attached", true)
+        val expected = CandidateActionContext(9, 12)
+        ReflectionHelpers.setField(window, "resetAfterRefresh", expected)
+        val onPagesUpdated: () -> Unit = ReflectionHelpers.getField(window, "pagesUpdatedListener")
+        onPagesUpdated()
+        layout(view)
+        assertEquals(expected, ReflectionHelpers.getField<CandidateActionContext>(window, "resetAfterRefresh"))
+
+        val owner = Owner()
+        try {
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+            adapter.submitData(owner.lifecycle, PagingData.empty())
+            layout(view)
+            onPagesUpdated()
+            layout(view)
+            assertEquals(expected, ReflectionHelpers.getField<CandidateActionContext>(window, "resetAfterRefresh"))
+            val reordered = candidates.map { candidate ->
+                candidate.copy().apply { selectionTarget = candidate.selectionTarget!!.copy(context = expected) }
+            }
+            adapter.submitData(owner.lifecycle, PagingData.from(reordered))
+            layout(view)
+            onPagesUpdated()
+            layout(view)
+            assertNull(ReflectionHelpers.getField<CandidateActionContext?>(window, "resetAfterRefresh"))
+
+            // A callback posted before detach must leave the discarded view alone.
+            ReflectionHelpers.setField(window, "resetAfterRefresh", expected)
+            onPagesUpdated()
+            ReflectionHelpers.setField(window, "attached", false)
+            layout(view)
+            assertEquals(expected, ReflectionHelpers.getField<CandidateActionContext>(window, "resetAfterRefresh"))
+        } finally {
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+        }
     }
 
     private class Window(

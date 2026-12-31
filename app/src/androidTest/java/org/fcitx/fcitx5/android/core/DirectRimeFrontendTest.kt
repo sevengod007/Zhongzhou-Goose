@@ -145,6 +145,9 @@ class DirectRimeFrontendTest {
             if (testName.methodName == "replayPerformanceWorkload" && heavyAlgebraFixture) writeHeavyAlgebraFixture(directory)
             if (testName.methodName == "schemaSwitchPreferencesSurviveNewSessionsAndRestart") writeSavedOptionsFixture(directory)
             if (testName.methodName == "preeditCursorUsesRawCoordinates") writeCursorFixture(directory)
+            if (testName.methodName == "singleFirstIsScopedToTheCurrentComposition") {
+                File(directory, "direct_smoke.dict.yaml").appendText("\n你好\tni\t2000\n")
+            }
             if (testName.methodName == "symbolKeysAndPopupsUseRimePunctuation") writePunctuationFixture(directory)
             if (testName.methodName in setOf("newSessionsKeepRimeSavedAscii", "modeMenuRemembersBothDirections",
                     "modeMenuWithoutSaveOptionsStaysSessionLocal")) {
@@ -294,6 +297,33 @@ class DirectRimeFrontendTest {
             val retried = read()
             assertEquals(first.revision, retried.revision)
             assertEquals(corrected, retried.manifest)
+        }
+    }
+
+    @Test fun singleFirstIsScopedToTheCurrentComposition(): Unit = runBlocking {
+        connection.runOnReady {
+            sendKey('n'); sendKey('i')
+            val session = inputSession
+            val original = getCandidates(0, 16).map { it.text }
+            assertEquals("你好", original.first())
+            assertTrue(supportsSingleFirst)
+            assertNotNull(setSingleFirstIfCurrent(true, candidateActionContext))
+            val reordered = getCandidates(0, 16).map { it.text }
+            assertEquals("你", reordered.first())
+            assertEquals(original.toSet(), reordered.toSet())
+            assertNotNull(setSingleFirstIfCurrent(false, session))
+            assertEquals(original, getCandidates(0, 16).map { it.text })
+
+            assertNotNull(setSingleFirstIfCurrent(true, session))
+            reset()
+            assertNull(setSingleFirstIfCurrent(true, session))
+            sendKey('n'); sendKey('i')
+            assertEquals(original, getCandidates(0, 16).map { it.text })
+
+            startInputSession(invalidateInputSession(), "frontend.test")
+            sendKey('n'); sendKey('i')
+            assertNull(setSingleFirstIfCurrent(true, session))
+            assertEquals(original, getCandidates(0, 16).map { it.text })
         }
     }
 

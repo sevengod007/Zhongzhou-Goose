@@ -60,6 +60,7 @@
     <string name="clipboard_enable">启用剪贴板</string>
     <string name="clipboard_sync_settings" translatable="false">远端剪贴板同步设置</string>
     <string name="clipboard_sync_settings_summary" translatable="false">配置内置同步账号、服务端配置与行为</string>
+    <string name="candidate_single_first_enabled">启用候选全/字筛选（需要引擎支持）</string>
     <string name="expanded_candidate_style">展开候选词样式</string>
     <string name="expanded_candidate_style_grid">表格</string>
     <string name="expanded_candidate_style_flexbox">弹性盒</string>
