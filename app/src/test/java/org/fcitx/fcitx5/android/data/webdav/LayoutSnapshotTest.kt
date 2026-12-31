@@ -95,7 +95,7 @@ class LayoutSnapshotTest {
             s.upload(client, null)
             val put = server.takeRequest()
             assertEquals("PUT", put.method)
-            assertEquals("/layout/layouts-v1.json", put.path)
+            assertEquals("/layout/fx-layouts-v1.json", put.path)
             assertEquals("*", put.getHeader("If-None-Match"))
             assertEquals(s, Json.decodeFromString<LayoutSnapshot>(put.body.readUtf8()))
             server.enqueue(MockResponse().setResponseCode(412))

@@ -109,7 +109,7 @@ internal data class LayoutSnapshot(
     companion object {
         private val installLock = Any()
         private val backup = Regex(".*_backup_\\d{8}_\\d{6}(?:_.*)?$")
-        const val REMOTE = "layouts-v1.json"
+        const val REMOTE = "fx-layouts-v1.json"
         const val LIMIT = 16L * 1024 * 1024
 
         fun capture(): LayoutSnapshot {
