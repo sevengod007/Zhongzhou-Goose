@@ -1,5 +1,9 @@
 # AGENTS.md — 中州鹅
 
+## 个人 FX EVO 接手必读
+
+仅适用于 `sevengod007/Zhongzhou-Goose` 的 `Zhongzhou-Goose-fx-evo` 及其审阅副本。先读 [FX_CUSTOMIZATIONS.md](FX_CUSTOMIZATIONS.md)，核对 Git 现场，不依赖聊天记忆或手填 SHA。用户说「同步上游」默认先 `python3 tools/fx/sync.py plan`，提交、改写历史、推送、派发和发布按用户明确授权分步操作。禁止修改冻结分支，禁止把私有配置、签名材料带入上游投稿。不要为同步顺手切换内置引擎。
+
 供本仓库及 fork 的 AI 编程助手使用。路径相对仓库根；遵循当前授权与目录指令。事实以代码、构建和 CI 为先，历史报告不代表当前验证。
 
 ## 项目与入口
