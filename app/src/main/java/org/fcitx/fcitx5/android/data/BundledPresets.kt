@@ -66,7 +66,7 @@ object BundledPresets {
         prefs.edit { putStringSet(KEY_INSTALLED, handled) }
     }
 
-    // amzxyz/wanxiang-ime Android 0.1.37 (2d91ddf), adapted to the unified T9 model.
+    // amzxyz/wanxiang-ime Android 0.1.37 (2d91ddf), adapted to FX's unified T9 model.
     internal const val WANXIANG_PROFILE = "万象IME"
     private const val PREVIOUS_WANXIANG = "万象EVO九键与14键"
     private const val WANXIANG_FILE = "TextKeyboardLayout.$WANXIANG_PROFILE.json"
@@ -97,23 +97,25 @@ object BundledPresets {
      */
     private val assetSizes = mapOf(
         WATERCOLOR_FONTSET to setOf(41),
+        WANXIANG_ASSET to setOf(80834),
         // 符号表由 SymbolCatalogs 直接读取。这里只登记上一版 Git 和 Windows APK 的原始字节。
         "bundled/symbols/symbols.json" to setOf(34396, 34653),
         "bundled/symbols/emoji.json" to setOf(19622, 19803),
         "bundled/symbols/emoji-search.json" to setOf(340889, 365817),
         "bundled/symbols/kaomoji.json" to setOf(30323, 30411),
-        "bundled/keyboard_layouts/TextKeyboardLayout.万象EVO九键与14键.json" to setOf(47140, 49224, 55012),
+        "bundled/keyboard_layouts/TextKeyboardLayout.万象EVO九键与14键.json" to setOf(47140, 49224, 55012, 55681),
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf(75300, 75292, 75850),
         "bundled/keyboard_layouts/TextKeyboardLayout.大同-9+18+26keys.json" to setOf(13777),
         "bundled/keyboard_layouts/TextKeyboardLayout.Sandy-数字行26+万象九键.json" to setOf(36265),
         "bundled/icon_themes/谷歌.json" to setOf(68073),
-        // 保留上游既有登记，并补登记 6c2b47cf 实际随包原件。
+        // 成套主题：保留既有登记、HEAD 资源及本轮已安装旧包的字节数。
         "bundled/icon_themes/水彩.json" to setOf(183743, 188289, 262232, 264678, 269247, 266801, 272667, 272801, 273016, 272705, 272839, 289976, 290112, 293003, 293140),
         "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf(30782, 29432, 34547, 35444),
         "bundled/themes/水彩.json" to setOf(838, 817, 844, 876),
-        "bundled/icon_themes/普蓝.json" to setOf(62181, 83553, 105328, 102311, 102390),
-        "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf(9436, 9902, 13424, 13406),
-        "bundled/themes/普蓝.json" to setOf(701, 865, 895),
+        "bundled/icon_themes/普蓝.json" to setOf(62181, 83553, 105328, 102311, 102390, 112783, 112873, 113645, 113734),
+        "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf(9436, 9902, 13424, 13406, 18594),
+        "bundled/themes/普蓝·深色.json" to setOf(1194, 1230, 895, 925),
+        "bundled/themes/普蓝.json" to setOf(701, 865, 864, 895, 1162, 1198),
         "bundled/fonts/字体图标.otf" to setOf(9020)
     )
 
@@ -127,6 +129,7 @@ object BundledPresets {
     private val originalAssetDigests = mapOf(
         // 旧水彩包只有按键副字体。仅升级原件，不重置用户手选的字体或字号。
         WATERCOLOR_FONTSET to setOf("bda74e6bb0249b3ea6e6ad947ca7de0dddfaa04b501ad23afca94e09a0fc76a3"),
+        WANXIANG_ASSET to setOf("15080a0a4eac5b93cc2959f912557f76d04e5585e1787450db06f22f6e813a4a"),
         "bundled/symbols/symbols.json" to setOf(
             "aebdbb64523ada24e4149c9c80c1ac1c47294d113c84c047bd39a369f628dfae",
             "192825bdcf5134d7096c95e67e17d0d79989e424c664704a7a6d2df98dc30bcc"
@@ -143,12 +146,7 @@ object BundledPresets {
             "4010e4b2d25f7015c5aa74ddd3c3e34e36eed90144ee91ee7bdfa86290ec80c5",
             "c825dcf1c754256da3541142970b1d4d61c66299c33aef6f65dde839f3e97018"
         ),
-        "bundled/keyboard_layouts/TextKeyboardLayout.万象EVO九键与14键.json" to setOf(
-            "2d6fdb403b5f1005b53eedc34500f23b91a40b170f1ac0e0608fc3c714c5c3b9",
-            "b482b2c2c91466a472a06c659fc80be90a63f059fab081c65cc542eb63ceb445",
-            // 6c2b47cf: the actual bundled 9/14-key layout, not a trial-build revision.
-            "3fbad713a7251fabcb87a357ab4388d840cf01aa2df0d452810fc49eb69cb668",
-        ),
+        "bundled/keyboard_layouts/TextKeyboardLayout.万象EVO九键与14键.json" to setOf("2d6fdb403b5f1005b53eedc34500f23b91a40b170f1ac0e0608fc3c714c5c3b9", "b482b2c2c91466a472a06c659fc80be90a63f059fab081c65cc542eb63ceb445", "3fbad713a7251fabcb87a357ab4388d840cf01aa2df0d452810fc49eb69cb668", "716f62a0f956fc0a7aee96fd8a6d060c847bfb42be56f4ef63a6f522715ea3c7"),
         "bundled/themes/水彩.json" to setOf(
             "be8b517d41aa102aa208b0e3bf584f4ed57031b1bb3e786286f3593194b25e61",
             "96c8650919c640a6e772a1eb1ee82f4964903a7ac82b1c907abcd453e7ef2117",
@@ -156,21 +154,33 @@ object BundledPresets {
         ),
         "bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json" to setOf(
             "8f2cad4cd902de675a70f972481d7b612cb7bdeeadfc1e1180132ad29ca1f2c8",
-            // 6c2b47cf: actual Git blob (LF) and Windows checkout (CRLF).
+            // e945cadc: Git blob (LF) and Windows checkout (CRLF).
             "f96ba52f485c50d94344256020d47d65acc4986a6ea83d603384707ba4e0f6c8",
             "38a5ac40714e54faba9a964d271e07a2a6c020ac6cc7c48572cb28cde74fb5dc",
         ),
+        "bundled/themes/普蓝·深色.json" to setOf(
+            "f5f49179006afff29062c03c36a4b42aedf315f9e0548f79fec1ffa0bb6437ac",
+            "208f0503b54f3220f5ac410fec921cabf6be365a6d86aec03323cfd6726aae2a",
+            "69622eab37550369aaaf412a1a0e9e24648a6b0a785636805a453dc73d0a28af",
+            "613e3fae88ce9e2ab2204ab178d71d8e60e6e9a303044954d639bad5bfdac63e",
+        ),
         "bundled/themes/普蓝.json" to setOf(
             "cf9d28619794404226afa5e8439cca27b34c7040a62533eb00ab6762bc9a13db",
-            // 6c2b47cf prussian-blue.tgskin light entry (LF / CRLF).
             "bddf62b161294dc396158ff4be10553ad2863ea40511e3ca8e98194462cf1a77",
+            "7f1f8f8fcb8df0e6453bc5878a7631298262acdc92358f81163e81414530ee89",
             "95d61feb634008ff149bbf3b02742a336b7903bddfd7013bb6b9f1d557f73290",
+            "39484f38a3c195b3bce21e61680cde7ca7cb241134c7fc1fafe72f8c6b286451",
+            "1a8783f62e77300aa0958757fdc20707bc536d19b8511db47e948692d7261c10",
         ),
         "bundled/fonts/字体图标.otf" to setOf("613c6c34aeb93b6d2ab2ff9f35fec27a6a94d8cca05908de9b253c6eeb99776b"),
         "bundled/icon_themes/普蓝.json" to setOf(
             "b60f8c2d757abc4c46acff75b69cc35dc962c7d04d6b2556250ed1588e66af8b",
             "6415c4fa8ba382600508b23f34c0a147c411e3f1a9235dab3298487f5c4c3ecf",
             "36621ee862595d7be4acd76925061808c8785fbcb1c278ab1fbeb4a280bf81f1",
+            "48f003cfcf6c75c88111bd78d8e3d325c558aed742eaff44b23b9398e6a73da1",
+            "0097ddf5f079af9c990c96c9008e749c3b3abead856a397ab0c5b927e164f70e",
+            "10e9694c5fe7b13277e7a56fa9e225f925e359cf548666d24dff966c09acab92",
+            "244879b8aefce21c51ff06c26466f55e5e6e0a046dcb454b862bf252560522ce",
         ),
         "bundled/icon_themes/水彩.json" to setOf(
             "deb78e0e0df46e6198352d0fa3fbf316e37dbda7d7423d56191d64ab2f121733",
@@ -183,13 +193,14 @@ object BundledPresets {
             // Previous watercolor.tgskin entry before Today (LF), and its checked-out JSON (CRLF).
             "340d9e5bf65dbceb4105535c7b56611856f9e9a3c0b23bd3d7549c59cb09c41c",
             "7efa23aa5eb00f7cac93fdeaf1dde721e928ce8a80555fd15b94d9a42035bc32",
-            // 6c2b47cf watercolor.tgskin icon entry (LF / CRLF).
+            // R4: 最后一版内含字母 SVG 的水彩图标主题（包内 LF / Windows CRLF）。
             "6ac2d39ef8315a320a3183c2f05126ba7e72a29a93cf89abc805de2152669c6a",
             "d1a79625483b74a7d25963efe1d383141de72e92c448ad255f391f54ad0f64f4",
         ),
         "bundled/keyboard_layouts/TextKeyboardLayout.普蓝.json" to setOf(
             "d0ca164a1f9e797026b0fb11b7bc90c2189be50ccde05d8853373778c6f69a48",
             "fb6ebe556c8c2af1cc4e3dfa89f4d572fe8ccbb2e4e9bd9d7aa2fd815f206865",
+            "2b320463e02814cf03a2f6d9035a21abadb87fd3dfb7d780a9a6b9b231430cf8",
         ),
         "bundled/keyboard_layouts/TextKeyboardLayout.水彩.json" to setOf("f3133c7393aee97e4febdfee6bb9f9d86734c74b4708e17e320c26f619fdcd97"),
         "bundled/icon_themes/谷歌.json" to setOf("1428a57ea4d63793f0331ead33ca36a48346333321e1a4dc07616b838e671cb6"),
@@ -408,7 +419,7 @@ object BundledPresets {
                     return@sumOf 1
                 }
                 // 私有文件优先于共享文件解析。只在共享文件冲突或不可用时补私有副本，
-                // 已有私有文件既不覆盖也不删除。
+                // 已有的测试版或用户私有文件既不覆盖也不删除。
                 if (matchesBytes(shared, bytes)) return@sumOf 0
             }
             if (entry.startsWith("fonts/")) {

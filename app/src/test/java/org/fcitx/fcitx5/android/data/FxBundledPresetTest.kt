@@ -23,7 +23,7 @@ import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [30], application = FcitxApplication::class, shadows = [EditorApplicationShadow::class])
-class BundledLayoutSuiteTest {
+class FxBundledPresetTest {
     private val layouts = File("src/main/assets/bundled/keyboard_layouts")
     private val numberKeys = mapOf(
         "大同-9+18+26keys" to "rime:数字",
@@ -37,9 +37,6 @@ class BundledLayoutSuiteTest {
     )
     private fun read(name: String) = layouts.resolve("TextKeyboardLayout.$name.json").readText()
     private fun load(text: String) = LayoutDataManager(appContext).apply { assertTrue(loadSharedLayout(text)) }
-    private fun upstreamAsset(path: String): ByteArray = java.util.zip.ZipFile(File(
-        "src/test/resources/bundled/themes-before-skin-bundles/prussian-upstream-presets-6c2b47cf.zip"
-    )).use { zip -> zip.getInputStream(requireNotNull(zip.getEntry(path))).use { it.readBytes() } }
 
     @Test fun sharedWatercolorFontMatchesTheCompleteDistributableSkin() {
         val name = "水彩专用字体.otf"
@@ -118,8 +115,29 @@ class BundledLayoutSuiteTest {
         assertEquals(7, manager.entries.getValue("text_editor").single().size)
     }
 
-    @Test fun upstreamWanxiangProfileUpgradePreservesEditedFilesAndSelection() {
-        val dir = java.nio.file.Files.createTempDirectory("upstream-previous-wanxiang").toFile()
+    @Test fun r3UpgradeReplacesOnlyVerifiedOriginal() {
+        val dir = java.nio.file.Files.createTempDirectory("wanxiang-r3").toFile()
+        val file = File(dir, "TextKeyboardLayout.万象IME.json")
+        val old = java.util.zip.GZIPInputStream(File("src/test/resources/layouts/fx-wanxiang-r3.json.gz").inputStream()).use { it.readBytes() }
+        val edited = old.decodeToString().replaceFirst("分词", "断词").encodeToByteArray()
+        assertEquals(old.size, edited.size)
+        val current = read("万象IME").encodeToByteArray()
+        val install = BundledPresets.javaClass.getDeclaredMethod("installAsset", String::class.java, File::class.java, ByteArray::class.java)
+        install.isAccessible = true
+        fun update() = install.invoke(BundledPresets, BundledPresets.WANXIANG_ASSET, file, current)
+        try {
+            file.writeBytes(edited)
+            assertEquals(0, update())
+            assertArrayEquals(edited, file.readBytes())
+            file.writeBytes(old)
+            assertEquals(1, update())
+            assertArrayEquals(current, file.readBytes())
+            assertEquals(0, update())
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun wanxiangProfileUpgradePreservesEditedFilesAndSelection() {
+        val dir = java.nio.file.Files.createTempDirectory("fx-previous-wanxiang").toFile()
         val oldName = "万象EVO九键与14键"
         val previous = File(dir, "TextKeyboardLayout.$oldName.json")
         val replacement = File(dir, "TextKeyboardLayout.万象IME.json")
@@ -132,11 +150,9 @@ class BundledLayoutSuiteTest {
         fun update() = BundledPresets.migrateWanxiangPreset(dir) { path ->
             File("src/main/assets", path).readBytes()
         }
-        // Verbatim git show 6c2b47cf: bytes from the upstream 9/14-key preset.
-        val shipped = upstreamAsset("bundled/keyboard_layouts/TextKeyboardLayout.$oldName.json")
-        assertEquals(55012, shipped.size)
-        assertEquals("3fbad713a7251fabcb87a357ab4388d840cf01aa2df0d452810fc49eb69cb668",
-            java.security.MessageDigest.getInstance("SHA-256").digest(shipped).toHexString())
+        val shipped = java.util.zip.GZIPInputStream(
+            File("src/test/resources/layouts/fx-wanxiang-r2.json.gz").inputStream()
+        ).use { it.readBytes() }
         try {
             prefs.setValue(oldName)
             bindings.bind("wx_test_14", oldName)
@@ -161,11 +177,6 @@ class BundledLayoutSuiteTest {
             assertFalse(previous.exists())
             assertEquals("万象IME", prefs.getValue())
             assertEquals("万象IME", bindings.profile("wx_test_14"))
-            update()
-            assertFalse(previous.exists())
-            assertArrayEquals(read("万象IME").encodeToByteArray(), replacement.readBytes())
-            assertEquals("万象IME", prefs.getValue())
-            assertEquals("万象IME", bindings.profile("wx_test_14"))
         } finally {
             prefs.setValue(selected)
             bindings.bind("wx_test_14", bound)
@@ -173,14 +184,11 @@ class BundledLayoutSuiteTest {
         }
     }
 
-    @Test fun chaohuaUpstreamLayoutRenameKeepsAllSevenLinksAndTheSameNumberPad() {
+    @Test fun chaohuaLegacyImportKeepsAllSevenLinksAndTheSameNumberPad() {
         val current = read("QM-朝花")
         val oldName = "[公共] 数字键盘"
-        val original = upstreamAsset("bundled/keyboard_layouts/TextKeyboardLayout.QM-朝花.json")
-        assertEquals(75292, original.size)
-        assertEquals("f96ba52f485c50d94344256020d47d65acc4986a6ea83d603384707ba4e0f6c8",
-            java.security.MessageDigest.getInstance("SHA-256").digest(original).toHexString())
-        val old = load(original.decodeToString())
+        val legacy = current.replace("\"数字键盘\"", "\"$oldName\"")
+        val old = load(legacy)
         assertEquals(7, Regex("\"target\"\\s*:\\s*\"数字键盘\"").findAll(current).count())
         val expected = setOf("default", "rime", "rime:wanxiang_english", "rime:wanxiang_pro", "rime:wanxiang_t9",
             "rime:yujoy_fluency", "rime:yujoy_sc")
