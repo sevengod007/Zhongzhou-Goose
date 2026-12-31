@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compatibility key retained from the authorized FX test build. -->
+    <string name="stroke_test_update_disabled">中州鹅 FX 暂未启用应用内更新，请从本项目仓库安装包名及签名一致的后续版本。</string>
+</resources>

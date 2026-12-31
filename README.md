@@ -1,10 +1,12 @@
-# 中州鹅
+# 中州鹅 FX Test
+
+本分支面向 Android 11 及以上，仅构建 `arm64-v8a` 和 `x86_64`。与正式 FX 共用包名及签名，安装前请备份。测试构建从本仓库 Actions 下载，不自动发布 APK。
 
 <img src="artwork/zhongzhou-goose.svg" alt="中州鹅：展翅伸颈、咬住㞢的白鹅" width="96" height="96">
 
 中州鹅是一款直接调用 [Rime 中州韵](https://github.com/rime) 引擎的 Android 输入法。**Rime 方案**决定怎么打字、打出什么，**键盘布局**决定屏幕上有哪些键和手势，两者分开设置。
 
-[下载安装](https://github.com/SandyYuR/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sandyyur.github.io/ZzG-see-me/) · [反馈问题](https://github.com/SandyYuR/Zhongzhou-Goose/issues)
+[下载安装](https://github.com/SandyYuR/Zhongzhou-Goose/releases) · [用户手册](https://sandyyur.github.io/Zhongzhou-Goose/manual/DIRECT_RIME_USER_GUIDE_zh-CN) · [功能说明](https://sandyyur.github.io/Zhongzhou-Goose/features/overview) · [网页布局编辑器](https://sevengod007.github.io/ZzG-see-me/) · [反馈问题](https://github.com/SandyYuR/Zhongzhou-Goose/issues)
 
 ## 三步开始使用
 
@@ -29,13 +31,13 @@
 
 在「万象更新」选择 EVO 后，可组合勾选方案与资源、主词库和 DLM 模型，也可单独添加扩展词库。方案包包含 Lua 和 `data/` 下的转换数据。一次任务暂存所有选中资源，再按当前工作目录的保护规则安装和部署。
 
-使用万象九键或 14 键方案时，在布局管理选择「万象IME」，或在输入方案卡片为对应方案绑定该键盘套装。左／右辅助栏启用 T9 模式后，空闲时显示独立符号列表，组字时按引擎能力显示音节选项；普通辅助栏按键不作为 T9 符号列表。候选窗口设置可以切换可读标签和二次筛选。编辑共键时按顺序填入字母，两个成员可分别左划、右划，长按可滑选成员。
+使用万象九键或 14 键方案时，在布局管理选择「万象IME」，或在输入方案卡片为对应方案绑定该键盘套装。左／右辅助栏启用 T9 模式后，空闲时显示独立符号列表，组字时按引擎能力显示音节选项；普通辅助栏按键不作为 T9 符号列表。候选窗口设置可切换可读标签。编辑共键时按顺序填入字母，两个成员可分别左划、右划，长按可滑选成员。
 
 在「启用的输入方案」点开方案行可读取该方案的选项。引擎暂不可用时可在列表重试；设置读取失败时可点该行重试。若提示「输入方案配置已改变」，重新打开列表后再修改。键盘上发起切换时，空格键显示「方案切换中」，完成后显示当前键面标签。
 
 ## 安装须知
 
-- 正式版包名为 `io.github.sandyyur.zhongzhougoose`；Debug 版带 `.debug` 后缀，可与正式版共存，数据互相独立。
+- 正式版包名为 `io.github.sandyyur.zhongzhougoose.fx`；Debug 版带 `.debug` 后缀，可与正式版共存，数据互相独立。
 - 如果装过旧包 `org.fcitx.fcitx5.android.fx.rime`，新包会独立安装，不会覆盖旧包或自动迁移数据。请先在旧版[导出备份](https://sandyyur.github.io/Zhongzhou-Goose/features/backup-restore)并保存到应用目录之外，再在新版手动恢复。重新启用并选中新输入法，确认方案和数据正常后再决定是否卸载旧版。
 - Rime 引擎已内置，不需要另装插件 APK；需要时可在「中州韵引擎 → 中州韵引擎设置 → 引擎变体」接入外部引擎。
 - 与其他 Rime 输入法同时使用时，各自用独立的工作目录，通过同步目录交换词典。
@@ -49,7 +51,7 @@
 
 代码 PR 和堆叠 PR 由 **PR CI** 按改动选择检查。应用 JVM 测试改动运行单测，界面改动增加 ARM64 Debug、lint 和前端设备回归，共享引擎或构建输入改动运行全套。`Select checks and test tools` 的日志列出本轮选择。提交 PR 前可在 Actions 手动运行 **PR CI**，引擎专项可在 **Direct Rime CI** 选择 `all` 或 `engine-smoke`。具体路径见[检查选择规则](tools/ci_pr_checks.py)。
 
-默认分支的 Commit CI 验证代码并保留构建产物，不创建标签或 Release。维护者要发布时，在 [Actions → Commit CI](https://github.com/SandyYuR/Zhongzhou-Goose/actions/workflows/ci.yml) 选择 **Run workflow**，选默认分支并勾选 `publish_release`；`arm64-v8a`、`x86_64` 两个签名构建和 JVM 测试全部通过后才创建 Nightly 预发布版。
+本分支 Commit CI 验证两种 64 位签名构建和 JVM 测试，仅保留构建产物。
 
 工具链为 Java 17、Android SDK 37、NDK `28.0.13004108`、CMake `3.31.6`，以 [Versions.kt](build-logic/convention/src/main/kotlin/Versions.kt) 为准。在仓库根目录构建 ARM64 Debug：
 
@@ -61,9 +63,9 @@ python3 tools/audit-direct-rime-link.py app/build/outputs/apk/fx/debug/*.apk
 ```
 
 - JVM 测试：`:app:testFxDebugUnitTest`。非空的 `BUILD_ABI` 环境变量优先于 `-PbuildABI`，可用逗号分隔多个 ABI。
-- Windows 使用 `gradlew.bat`。先执行 `git submodule update --init --depth 1 native/rime-prelude`，再执行 `gradlew.bat prepareRimeSdk` 下载并校验锁定的 Rime SDK。构建步骤和来源校验见 [native/README.md](native/README.md)。
+- Windows 使用 `gradlew.bat`。先执行 `git submodule update --init --depth 1 native/rime-prelude` 和 `gradlew.bat prepareRimeSdk`。
 - 在线开发：GitHub **Code → Codespaces**（建议 4 核 8 GB），首次启动会装好工具链并下载锁定的 Rime SDK；构建和测试分别对应 `bash .devcontainer/verify-build.sh` 与 `bash .devcontainer/test.sh`。
-- 内置引擎为 [librime-evo](https://github.com/amzxyz/librime-evo)。在线源码构建自动获取 EVO 核心、Lua 和 Octagram 的最新 `main` 提交，同一轮的各 ABI 共用一份源码清单。指定版本复建与离线用法见[原生依赖说明](native/README.md)。
+- 内置引擎为 [个人 librime fx-evo](https://github.com/sevengod007/librime/tree/fx-evo)，支持字母音节栏和「全／字」。需要 EVO 时，请在引擎变体中接入兼容的外置 EVO 引擎，再部署对应方案。仅下载万象 EVO 方案不会切换引擎。
 - 使用万象 EVO 时，在「方案更新 → 万象更新」选择「万象 EVO」。已部署方案的输入方式、辅助码和模糊音等选项位于「启用的输入方案」的对应方案行。候选长按可前移、后移或分别重置手动排序和自动调频。
 - 维护者选项：`-PinputDiagnostics=true` 生成逐键性能诊断包，`-PdirectRimePrototype=true` 额外构建 `.lab` 引擎诊断包（`io.github.sandyyur.zhongzhougoose.lab`）；日常构建不需要。
 

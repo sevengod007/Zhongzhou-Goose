@@ -7,8 +7,11 @@ package org.fcitx.fcitx5.android.ui.main
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.ImageView
+import androidx.core.widget.ImageViewCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
+import androidx.preference.PreferenceViewHolder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.BuildConfig
@@ -28,14 +31,34 @@ import timber.log.Timber
 class AboutFragment : PaddingPreferenceFragment() {
     private fun open(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
-    private fun openUpdater() = startActivity(Intent(requireContext(), UpdateCheckActivity::class.java))
+    private fun openUpdater() {
+        if (BuildConfig.UPDATE_CHECKS_ENABLED) {
+            startActivity(Intent(requireContext(), UpdateCheckActivity::class.java))
+        } else {
+            open(Const.releasesUrl)
+        }
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext()).apply {
             addCategory(R.string.direct_rime_app_name) {
-                addPreference(R.string.direct_rime_app_name, R.string.direct_rime_about_description,
-                    R.drawable.ic_brand_goose)
-                addPreference(R.string.direct_rime_about_builds, R.string.direct_rime_about_builds_summary,
+                addPreference(object : Preference(context) {
+                    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+                        super.onBindViewHolder(holder)
+                        // The shared settings row tints action icons, not the full-colour logo.
+                        (holder.findViewById(android.R.id.icon) as? ImageView)?.let {
+                            ImageViewCompat.setImageTintList(it, null)
+                        }
+                    }
+                }.apply {
+                    key = "about_brand"
+                    isSingleLineTitle = false
+                    setTitle(R.string.direct_rime_app_name)
+                    setSummary(R.string.direct_rime_about_description)
+                    setIcon(R.drawable.ic_brand_penguin)
+                })
+                addPreference(R.string.direct_rime_about_builds, if (BuildConfig.UPDATE_CHECKS_ENABLED)
+                    R.string.direct_rime_about_builds_summary else R.string.stroke_test_update_disabled,
                     R.drawable.ic_baseline_update_24) {
                     openUpdater()
                 }
@@ -77,7 +100,7 @@ class AboutFragment : PaddingPreferenceFragment() {
                 }
                 addPreference(R.string.direct_rime_about_credits, R.string.direct_rime_about_credits_summary,
                     R.drawable.ic_baseline_emoji_people_24) {
-                    open(Const.githubRepo)
+                    open(Const.upstreamGithubRepo)
                 }
             }
         }
@@ -86,6 +109,10 @@ class AboutFragment : PaddingPreferenceFragment() {
     override fun onResume() {
         super.onResume()
         val versionPreference = findPreference<Preference>("current_version") ?: return
+        if (!BuildConfig.UPDATE_CHECKS_ENABLED) {
+            versionPreference.summary = Const.versionName
+            return
+        }
         val context = requireContext()
         viewLifecycleOwner.lifecycleScope.launch {
             try {

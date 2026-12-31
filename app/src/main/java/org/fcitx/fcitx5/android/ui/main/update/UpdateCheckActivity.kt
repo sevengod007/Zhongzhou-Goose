@@ -52,6 +52,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import splitties.dimensions.dp
 import org.fcitx.fcitx5.android.utils.settingsColor
@@ -247,6 +248,12 @@ class UpdateCheckActivity : SettingsUiActivity() {
     private fun refreshLatestRelease() {
         val generation = ++releaseRefreshGeneration
         releaseRefreshJob?.cancel()
+        if (!BuildConfig.UPDATE_CHECKS_ENABLED) {
+            retryButton.visibility = View.GONE
+            checkProgress.visibility = View.GONE
+            latestVersionText.text = getString(R.string.stroke_test_update_disabled)
+            return
+        }
         retryButton.visibility = View.GONE
         checkProgress.visibility = View.VISIBLE
         latestVersionText.text = getString(R.string.update_checking)
